@@ -12,11 +12,8 @@
  *   USB      258A:010C  (read from factory flash at 0x5FCE)
  *   Wireless Beken BK3632, connected via EUART0 -- see note below
  *
- * WARNING: this port is INCOMPLETE by design. The pinout has not been
- * established and cannot be guessed from the factory firmware without further
- * work. Missing symbols intentionally trigger a compilation error: a file that
- * refuses to compile is a valid deliverable, a file that compiles and bricks
- * the keyboard is not.
+ * Flashed and tested on the device: matrix, RGB, encoder, wired, 2.4 GHz and
+ * Bluetooth.
  *
  * Reverse-engineering notes: docs/keyboards/aula-f75.md
  */
@@ -27,12 +24,8 @@
  * Established: OpenRGB's color table exposes num_leds = 90 and indexes LEDs
  * column-major -- index = col * 6 + row. The max index is 89 (right arrow)
  * and index 6 (between Esc and F1) is the F-row gap.
- * So the LED grid is 6 rows x 15 columns.
- *
- * NOT established: whether the key matrix shares this geometry. That is the
- * usual case on these keyboards, but the factory firmware did not confirm it --
- * no scan loop bound has been isolated. A 16th column without LEDs would
- * remain invisible to OpenRGB.
+ * So the LED grid is 6 rows x 15 columns, and the key matrix shares it
+ * (15 column-select pins, see below; every key verified on the device).
  * ------------------------------------------------------------------------- */
 #define MATRIX_ROWS 6
 #define MATRIX_COLS 15

@@ -23,11 +23,12 @@
  * (`fcn.000084E9`) -- including the fact that command 0x01 with slot 0 is what
  * switches the module to 2.4 GHz.
  *
- * INFERRED, and flagged as such at every site: the exact byte layout of the
- * key report frame payloads (0x02 / 0x03), and the status-frame field that
- * signals "connected".
+ * CONFIRMED on the device: typing and media keys over the 2.4 GHz dongle and
+ * Bluetooth, pairing, the received frame lengths, link state and battery.
  *
- * Nothing has ever been flashed to the device: this code has not been executed.
+ * Still INFERRED, and flagged at each site: the System byte of the short
+ * report frame, the battery slope, and what the module does with the
+ * pairing flag of command 0x01.
  */
 
 /* --------------------------------------------------------------------- link */
@@ -594,8 +595,8 @@ static bool rf_send_status_probe(void)
 /*
  * Both key report frames come out of the same circular queue in the factory
  * firmware (six 28-byte slots at `0x0C57`); byte 0 of the slot IS the command
- * byte, 2 or 3, and determines the length. Here SMK's queue is enough: we send
- * directly.
+ * byte, 2 or 3, and determines the length. This port keeps the same queue
+ * (`q_buf`, above).
  *
  * RECORDED, no longer inferred: both factory emitters (`0x46C2` and `0x4730`)
  * copy the slot verbatim after header `0x01`, with byte 0 of the slot serving
