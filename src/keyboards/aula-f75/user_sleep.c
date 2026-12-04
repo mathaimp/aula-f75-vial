@@ -127,7 +127,7 @@ void user_sleep_prepare(void)
     park_panel();
     extint_wake_arm(); /* IENC=0xF3, EXF0=0x40, EX4=1 -- same values as factory */
 #ifdef RF_EUART0
-    if (rf_is_wireless()) { /* on USB it would wake a sleeping PC */
+    if (rf_is_wireless() && rf_knob_wake()) { /* on USB it would wake a sleeping PC */
         knob_wake_arm();
     }
 #endif

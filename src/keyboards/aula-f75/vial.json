@@ -135,6 +135,10 @@
     "cols": 15
   },
   "layouts": {
+    "labels": [
+      ["Sleep when idle (wireless)", "After 2 minutes", "After 10 minutes", "After 30 minutes", "Never"],
+      ["Turning the knob wakes the keyboard", "Yes", "No"]
+    ],
     "keymap": [
       [
         "0,0",

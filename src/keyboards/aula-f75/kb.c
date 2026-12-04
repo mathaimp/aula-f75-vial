@@ -378,6 +378,9 @@ void kb_update(void)
         win_lock         = 0;
         wasd_swap        = 0;
         os_mode          = 0;
+#ifdef RF_EUART0
+        kb_set_layout_options(0);
+#endif
         indicators_apply_defaults();
         action_init(); /* key engine: no locked layer, Caps Word, one-shot... */
         clear_keys();  /* and whatever it had down, so nothing stays stuck */

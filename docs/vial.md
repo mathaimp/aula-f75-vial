@@ -128,6 +128,10 @@ Vial cannot show it, and the VIA app does not talk to a Vial board. Its indicato
 instead, in Vial's User tab: `IND_STATUS` (Esc/F1 status LED), `IND_CAPS` (Caps Lock LED),
 `IND_CHARGE` (charging / low battery); scroll direction is `DIR_TOG`.
 
+The Layout tab holds the wireless sleep settings: the idle time before sleeping (2, 10, 30 minutes or
+never) and whether turning the knob wakes the keyboard. They are VIA layout options (`labels` in
+`vial.json`), the only settings of its own a board can add to Vial.
+
 ## Storage
 
 The VIA store (4 × 512 B flash sectors at `0xE400`, mirrored in XRAM) gains a Vial area after the

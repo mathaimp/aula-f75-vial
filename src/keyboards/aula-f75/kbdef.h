@@ -253,3 +253,10 @@ enum custom_keycodes {
 
     KB_SAFE_RANGE,
 };
+
+#ifdef RF_EUART0
+/* VIA layout options (`labels` in vial.json), used for the sleep settings. */
+#    define KB_LAYOUT_OPTIONS 1
+uint8_t kb_layout_options(void);
+void    kb_set_layout_options(uint8_t options);
+#endif

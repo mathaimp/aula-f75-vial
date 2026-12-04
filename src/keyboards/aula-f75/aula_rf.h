@@ -90,6 +90,9 @@ void rf_request_pairing(void);
 void rf_sleep_prepare(void);
 void rf_sleep_wake(void);
 
+/* Whether turning the knob wakes the keyboard on wireless (saved setting). */
+bool rf_knob_wake(void);
+
 /*
  * ---------------------------------------------------------------- DIAGNOSTIC
  *

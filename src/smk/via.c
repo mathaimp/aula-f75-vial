@@ -76,6 +76,11 @@ bool via_process_packet(__xdata uint8_t *data)
                 case VIA_KEYBOARD_VALUE_LAYOUT_OPTIONS:
                 case VIA_KEYBOARD_VALUE_FIRMWARE_VERSION:
                     memset(&data[2], 0, 4);
+#    ifdef KB_LAYOUT_OPTIONS
+                    if (data[1] == VIA_KEYBOARD_VALUE_LAYOUT_OPTIONS) {
+                        data[5] = kb_layout_options(); /* big-endian */
+                    }
+#    endif
                     break;
                 case VIA_KEYBOARD_VALUE_SWITCH_MATRIX_STATE: {
 #    ifdef VIAL_ENABLE
@@ -116,6 +121,11 @@ bool via_process_packet(__xdata uint8_t *data)
             if (data[1] != VIA_KEYBOARD_VALUE_LAYOUT_OPTIONS && data[1] != VIA_KEYBOARD_VALUE_DEVICE_INDICATION) {
                 data[0] = VIA_ID_UNHANDLED;
             }
+#    ifdef KB_LAYOUT_OPTIONS
+            if (data[1] == VIA_KEYBOARD_VALUE_LAYOUT_OPTIONS) {
+                kb_set_layout_options(data[5]);
+            }
+#    endif
             break;
 
         case VIA_ID_DYNAMIC_KEYMAP_GET_KEYCODE: {
