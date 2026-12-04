@@ -4,6 +4,7 @@
 #include "user_matrix.h"
 #include "gpio.h"
 #include "extint.h"
+#include "delay.h"
 #include "aula_status.h"
 
 #ifdef RF_EUART0
@@ -93,6 +94,31 @@ static void park_panel(void)
     P7_6 = 0;
 }
 
+#ifdef RF_EUART0
+#    define EXF0_IT2_BOTH_EDGES 0x0Cu
+#    define EXF0_IE2            0x01u
+
+/*
+ * Turning the knob wakes the keyboard too (stock: only pressing it does). One
+ * of its two phases, P0.5, is INT2, which can end power-down; both phases
+ * change on every detent. Costs the pull-up's ~0.1 mA when the knob rests with
+ * that contact closed.
+ *
+ * The default INT2 handler (`interrupts.c`) masks the source and returns, which
+ * is all a wake-up needs.
+ */
+static void knob_wake_arm(void)
+{
+    GPIO_INPUT(0, (uint8_t)_P0_5);
+    GPIO_PULLUP_ON(0, (uint8_t)_P0_5);
+    delay_us(50); /* let the pin rise: that edge is not a turn */
+
+    EXF0 |= EXF0_IT2_BOTH_EDGES;
+    EXF0 &= (uint8_t)~EXF0_IE2;
+    IEN0 |= _EX2;
+}
+#endif
+
 void user_sleep_prepare(void)
 {
 #ifdef RF_EUART0
@@ -100,6 +126,11 @@ void user_sleep_prepare(void)
 #endif
     park_panel();
     extint_wake_arm(); /* IENC=0xF3, EXF0=0x40, EX4=1 -- same values as factory */
+#ifdef RF_EUART0
+    if (rf_is_wireless()) { /* on USB it would wake a sleeping PC */
+        knob_wake_arm();
+    }
+#endif
 }
 
 /*
@@ -143,6 +174,7 @@ void user_sleep_wake(void)
     aula_status_event(AULA_STATUS_SLEEP_OUT);
 
     extint_wake_disable();
+    IEN0 &= (uint8_t)~_EX2;
     user_gpio_init();
 #ifdef RF_EUART0
     /*
