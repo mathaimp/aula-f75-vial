@@ -1023,6 +1023,10 @@ static void rf_long_send(uint8_t mods)
 
     /* Bitmap keys still held stay; new keys fill the array, then the bitmap. */
     for (uint8_t i = 0; i < NKRO_REPORT_BITS; i++) {
+        if (long_want[i] == 0u) {
+            long_pay[RF_LONG_BITMAP + i] = 0;
+            continue;
+        }
         uint8_t kept = long_pay[RF_LONG_BITMAP + i] & long_want[i];
         uint8_t left = long_want[i] & (uint8_t)~kept;
 
@@ -1036,6 +1040,7 @@ static void rf_long_send(uint8_t mods)
         long_pay[RF_LONG_BITMAP + i] = kept | left;
     }
     rf_queue_report(RF_CMD_REPORT_L, long_pay, RF_LONG_PAY);
+    rf_queue_flush(); /* now, not after the rest of the main loop */
 }
 
 void rf_send_report(__xdata report_keyboard_t *report)
@@ -1100,6 +1105,7 @@ void rf_send_extra(__xdata report_extra_t *report)
     /* The seven mouse bytes stay zero: `rf_queue_report()` clears the slot, and
      * this keyboard has no mouse functionality. */
     rf_queue_report(RF_CMD_REPORT_S, extra_pay, RF_EXTRA_PAY);
+    rf_queue_flush();
 }
 
 /* --------------------------------------------------------------- reception */
