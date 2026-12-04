@@ -671,6 +671,20 @@ if sim.found()
     endforeach
 endif
 
+# What the PC sees on wireless: the AULA F75 image on a small SH68F90 emulator
+# with a fake radio module. Needs only the host compiler.
+test(
+    'wireless',
+    executable(
+        'test_wireless',
+        ['tests/wireless/f75.c', 'tests/wireless/test_wireless.c'],
+        c_args : ['-std=gnu2x', '-O2', '-Wall', '-Wextra', '-Werror', '-Wno-misleading-indentation'],
+        native : true,
+        build_by_default : false,
+    ),
+    args : [test_firmware['smk']],
+)
+
 # Host unit tests for the portable key action engine (src/smk/action.c):
 # layers, tap-hold, one-shot. Pure logic against a faked HAL; no simulator.
 test(

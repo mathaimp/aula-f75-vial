@@ -239,8 +239,9 @@ meson test -C build-vial                           # all tests; add `action` for
 
 - **Options** (`meson configure`): `via`, `vial`, `nkro`, `sleep`, `rgb_default_off`,
   `fn_row_media`, `autotype`, `rf_diag`, … — see [`meson.options`](meson.options).
-- **Tests** ([`tests/`](tests)): `unit/` runs the key engine on the PC; `sim/` and `bootloader/` run
-  the real AULA F75 images in a simulator (patched uCsim, from the flake). `meson test` builds what
+- **Tests** ([`tests/`](tests)): `unit/` runs the key engine on the PC; `wireless/` runs the real AULA
+  F75 image with a fake radio and checks what the PC would see; `sim/` and `bootloader/` run the real
+  images in a simulator (patched uCsim, from the flake). `meson test` builds what
   they need. CI runs them on every push to `main`, and before a release.
 - **[`tools/vial_probe.py`](tools/vial_probe.py)** checks the whole Vial protocol on a connected
   keyboard, read-only.
