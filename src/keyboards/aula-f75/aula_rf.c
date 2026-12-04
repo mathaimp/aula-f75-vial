@@ -950,6 +950,18 @@ static void rf_queue_flush(void)
     }
 }
 
+/*
+ * Sends a report just queued without waiting for the rest of the main loop.
+ * Only when none is in flight: its ACK may have arrived but not been read yet,
+ * and rf_queue_flush() would take it for lost and resend. rf_task() reads first.
+ */
+static void rf_send_now(void)
+{
+    if (!tx_inflight) {
+        rf_queue_flush();
+    }
+}
+
 static bool rf_report_has_lock(const __xdata report_keyboard_t *report)
 {
     for (uint8_t i = 0; i < KEYBOARD_REPORT_KEYS; i++) {
@@ -1040,7 +1052,7 @@ static void rf_long_send(uint8_t mods)
         long_pay[RF_LONG_BITMAP + i] = kept | left;
     }
     rf_queue_report(RF_CMD_REPORT_L, long_pay, RF_LONG_PAY);
-    rf_queue_flush(); /* now, not after the rest of the main loop */
+    rf_send_now();
 }
 
 void rf_send_report(__xdata report_keyboard_t *report)
@@ -1105,7 +1117,7 @@ void rf_send_extra(__xdata report_extra_t *report)
     /* The seven mouse bytes stay zero: `rf_queue_report()` clears the slot, and
      * this keyboard has no mouse functionality. */
     rf_queue_report(RF_CMD_REPORT_S, extra_pay, RF_EXTRA_PAY);
-    rf_queue_flush();
+    rf_send_now();
 }
 
 /* --------------------------------------------------------------- reception */
