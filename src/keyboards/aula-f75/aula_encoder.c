@@ -92,6 +92,10 @@ static void enc_send(uint16_t kc, bool down)
 
 static uint16_t enc_lookup(bool clockwise)
 {
+#ifndef DYNAMIC_KEYMAP_ENABLE
+    /* No VIA encoder map (e.g. the debug-console build): stock volume. */
+    return clockwise ? KC_AUDIO_VOL_UP : KC_AUDIO_VOL_DOWN;
+#else
     /* Same resolution as a key: highest active layer whose entry is not
      * transparent (layer state from the action engine). */
     const uint8_t st = action_layer_state();
@@ -104,6 +108,7 @@ static uint16_t enc_lookup(bool clockwise)
         }
     }
     return KC_NO;
+#endif
 }
 
 void aula_encoder_task(void)
