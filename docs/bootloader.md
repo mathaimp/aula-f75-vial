@@ -188,7 +188,7 @@ page 0 for each flash operation, restoring whatever page the caller had.
 
 ## Tests
 
-`tests/test_boot_isp.py` and `tests/test_boot_chord.py` run the bootloader in
+`tests/bootloader/test_boot_isp.py` and `tests/bootloader/test_boot_chord.py` run the bootloader in
 the patched uCsim simulator (`nix build .#ucsim-sh68f90`), which models the SIE
 well enough to enumerate it and read a page back, and drives the key matrix at
 pin level so the chord decision is the real scan. They run as part of

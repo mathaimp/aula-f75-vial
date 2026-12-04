@@ -13,7 +13,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def find_sim():
@@ -33,15 +33,12 @@ def find_firmware():
     env = os.environ.get("SMK_FIRMWARE")
     if env and Path(env).exists():
         return env
-    # cwd covers `meson test` (run from the build dir); REPO_ROOT/build covers
-    # manual runs from the repo root.
-    candidates = (sorted(Path.cwd().glob("*_smk.hex"))
-                  + sorted(REPO_ROOT.glob("build/*_smk.hex"))
-                  + sorted(REPO_ROOT.glob("*_smk.hex")))
-    for c in candidates:  # prefer nuphy-air60 (the reference target)
-        if "nuphy" in c.name:
-            return str(c)
-    return str(candidates[0]) if candidates else None
+    # Manual runs; `meson test` names the firmware it built in SMK_FIRMWARE.
+    for build in ("build", "build-vial"):
+        hex_path = REPO_ROOT / build / "aula-f75_default_smk.hex"
+        if hex_path.exists():
+            return str(hex_path)
+    return None
 
 
 def load_symbols(map_path):
@@ -56,29 +53,6 @@ def load_symbols(map_path):
             if m:
                 syms[m.group(2)] = int(m.group(1), 16)
     return syms
-
-
-def load_lines(cdb_path):
-    """Parse SDCC's `.cdb` C-line records into {(filename, lineno): [addr, ...]},
-    the source-level breakpoint map. Records look like `L:C$main.c$102$1_0$75:2EC`
-    = `L:C$<file>$<line>$<level>_<block>$<block>:<code-address-hex>`.
-
-    A line can map to several addresses (loop headers, multi-statement lines), so
-    all are kept sorted; `addr_of_line` takes the lowest by default. The `.cdb` is
-    emitted by SDCC's `--debug` (meson `buildtype=debug`) alongside the
-    `.hex`/`.map`; `--debug` doesn't change codegen, so addresses match the .hex.
-    """
-    pat = re.compile(r"^L:C\$([^$]+)\$(\d+)\$[0-9_]+\$[0-9A-Fa-f]+:([0-9A-Fa-f]+)")
-    lines = {}
-    with open(cdb_path) as f:
-        for line in f:
-            m = pat.match(line)
-            if m:
-                key = (m.group(1), int(m.group(2)))
-                lines.setdefault(key, []).append(int(m.group(3), 16))
-    for key in lines:
-        lines[key] = sorted(set(lines[key]))
-    return lines
 
 
 def read_intel_hex(hex_path):
@@ -185,7 +159,9 @@ class Sim:
     USB_VECTOR = 0x3B
     ISP_BOOTLOADER = 0xFF00  # isp_jump() does: clr EA; B=0xa5; A=0x5a; ljmp 0xff00
     ISP_MAGIC_ACC, ISP_MAGIC_B = 0x5A, 0xA5
-    SLED_END = 0x900E  # break address at the end of the 16-byte NOP sled
+    # 16-byte NOP sled for injected interrupts. It sits in the bootloader's flash,
+    # which the application image leaves empty, so it never overwrites firmware.
+    SLED, SLED_END = 0xF000, 0xF00E
 
     STATE_DEFAULT, STATE_ADDRESSED, STATE_CONFIGURED = 0, 1, 2
 
@@ -201,11 +177,6 @@ class Sim:
 
     def _resolve_firmware_addresses(self):
         s = load_symbols(Path(self.firmware).with_suffix(".map"))
-        # Source-line -> address map from the SDCC .cdb (for source-level
-        # breakpoints). Optional: only debug builds emit it, so tests that want
-        # line breakpoints should guard with `has_lines()`.
-        cdb = Path(self.firmware).with_suffix(".cdb")
-        self.lines = load_lines(cdb) if cdb.exists() else {}
         self.LED_STATE = s["keyboard_state"]      # struct, led_state is field 0
         self.USB_DEVICE_STATE = s["usb_device_state"]
         self.USB_TASK = s["usb_task"]
@@ -216,51 +187,12 @@ class Sim:
     def available(self):
         """Return None if runnable, else a human reason it is not."""
         if not self.firmware or not Path(self.firmware).exists():
-            return "no SMK firmware .hex (build it: meson compile -C build nuphy-air60_default_smk.hex)"
+            return "no SMK firmware .hex (build it: meson compile -C build aula-f75_default_smk.hex)"
         try:
             subprocess.run([self.sim, "-v"], capture_output=True, timeout=10)
         except (OSError, subprocess.SubprocessError):
             return f"patched simulator not runnable ({self.sim}); build it: nix build .#ucsim-sh68f90"
         return None
-
-    # --- source-level addressing (from the .cdb) --------------------------
-    def has_lines(self):
-        """True if the .cdb source-line map loaded (i.e. a debug build)."""
-        return bool(getattr(self, "lines", None))
-
-    def addr_of_line(self, filename, lineno, exact=False):
-        """Code address of a source line -- the lowest it maps to. `filename` is
-        the basename as it appears in the .cdb ('main.c', ...).
-
-        Not every line emits code (blanks, folded statements). By default, gdb-
-        style, the breakpoint moves forward to the next line with code (reported by
-        `actual_line`); exact=True requires the requested line. Raises KeyError if
-        no code is found."""
-        if (filename, lineno) in self.lines:
-            return self.lines[(filename, lineno)][0]
-        if not exact:
-            later = sorted(ln for (f, ln) in self.lines if f == filename and ln >= lineno)
-            if later:
-                return self.lines[(filename, later[0])][0]
-        raise KeyError(
-            f"no code at or after {filename}:{lineno} in "
-            f"{Path(self.firmware).with_suffix('.cdb').name} "
-            f"(unknown file, or past the last statement?)"
-        )
-
-    def actual_line(self, filename, lineno):
-        """The line a `break filename:lineno` actually lands on (>= lineno), after
-        gdb-style forward adjustment to the next line that has code."""
-        if (filename, lineno) in self.lines:
-            return lineno
-        later = sorted(ln for (f, ln) in self.lines if f == filename and ln >= lineno)
-        if not later:
-            raise KeyError(f"no code at or after {filename}:{lineno}")
-        return later[0]
-
-    def break_line(self, filename, lineno):
-        """A uCsim `break` command for a source line (use within a command list)."""
-        return f"break 0x{self.addr_of_line(filename, lineno):x}"
 
     def run(self, commands, timeout=30):
         # -t sh68f90: the SH68F90 uCsim CPU variant (8052 core + the chip's on-die
@@ -302,7 +234,7 @@ class Sim:
         return [
             self._set_xram(self.EP0_OUT_BUF, setup),
             f"set mem sfr 0x{self.USBIF1:x} 0x{self.SETUPIF:02x}",
-            "pc 0x9000",
+            f"pc 0x{self.SLED:x}",
             f"break 0x{self.SLED_END:x}",
             "run",
         ]
@@ -335,7 +267,7 @@ class Sim:
             self._set_xram(self.EP0_OUT_BUF, [value]),
             f"set mem sfr 0x{self.OEP0CNT:x} 0x01",
             f"set mem sfr 0x{self.USBIF2:x} 0x{self.OEP0IF:02x}",
-            "pc 0x9000",
+            f"pc 0x{self.SLED:x}",
             f"break 0x{self.SLED_END:x}",
             "run",
             f"dump xram 0x{self.LED_STATE:x} 0x{self.LED_STATE:x}",
@@ -351,8 +283,8 @@ class Sim:
             f"break 0x{self.POST_INIT:x}",
             "run",
             "delete",  # clear the post-init breakpoint
-            "set mem rom 0x9000 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0",
-            "pc 0x9000",
+            f"set mem rom 0x{self.SLED:x}" + " 0" * 16,
+            f"pc 0x{self.SLED:x}",
         ]
 
     def boot_post_init_state(self):
@@ -385,11 +317,11 @@ class Sim:
         and halts. Returns sim output."""
         cmds = [
             "reset",
-            "set mem rom 0x9000 0xc0 0xe0 0x80 0xfc",  # loop: PUSH ACC; SJMP $-2
+            f"set mem rom 0x{self.SLED:x} 0xc0 0xe0 0x80 0xfc",  # loop: PUSH ACC; SJMP $-2
             f"set mem sfr 0xe0 0x{marker:02x}",        # ACC = marker byte
             "set mem iram 0x00 0x00",                  # clear register-bank-0 byte R0
             "set mem sfr 0x81 0x85",                   # SP = firmware stack base
-            "pc 0x9000",
+            f"pc 0x{self.SLED:x}",
             "run",                                     # uCsim halts at the overflow
             "dump sfr 0x81 0x81",
             "dump iram 0x00 0x00",
@@ -422,7 +354,7 @@ class Sim:
             self._set_xram(self.EP0_OUT_BUF, out_data),
             f"set mem sfr 0x{self.OEP0CNT:x} 0x{set_report_isp_setup()[6]:02x}",
             f"set mem sfr 0x{self.USBIF2:x} 0x{self.OEP0IF:02x}",
-            "pc 0x9000",
+            f"pc 0x{self.SLED:x}",
             f"break 0x{phase2_break:x}",
             "run",
         ]

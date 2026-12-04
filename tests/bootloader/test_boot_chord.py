@@ -4,11 +4,6 @@
 The key matrix is emulated test-side (see devices.py), so this is the real
 scan: the bootloader drives a column, the model pulls the rows a staged key
 shorts, and the bootloader reads them back.
-
-Run from the repo root (inside `nix develop`, after building):
-
-    meson compile -C build nuphy-air60_boot.hex
-    python3 -m unittest discover -s tests
 """
 
 import re

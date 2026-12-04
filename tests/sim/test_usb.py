@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
 """USB firmware tests, driven through the patched uCsim simulator.
-
-Run from the repo root (inside `nix develop`, after building firmware):
-
-    meson compile -C build nuphy-air60_default_smk.hex
-    python3 -m unittest discover -s tests        # or: python3 tests/test_usb.py
-
-Override targets with env vars SMK_UCSIM (simulator) and SMK_FIRMWARE (.hex).
 """
 
 import unittest
@@ -17,7 +10,7 @@ from sim import (
     set_address, set_configuration, get_configuration, get_status_device,
     hid_set_idle, hid_get_idle, hid_set_protocol, hid_get_protocol,
 )
-from devices import Air60Sim
+from devices import F75Sim
 
 SIM = Sim()
 
@@ -43,9 +36,9 @@ class TestUsbInterrupt(unittest.TestCase):
     def test_vectoring_pushes_return_address(self):
         """Accepting the interrupt must push the 2-byte return address (SP +2).
         Driven over the interactive socket so each SP read is cleanly framed."""
-        kb = Air60Sim()
+        kb = F75Sim()
         try:
-            kb.boot(usb=True)
+            kb.boot()
             pre, post, stopped = kb.fire_usb_vector()
         finally:
             kb.close()
@@ -82,14 +75,12 @@ class TestGetDescriptor(unittest.TestCase):
 
     def test_device_descriptor_vid_pid(self):
         """idVendor/idProduct live in the 2nd IN packet, so this only passes once
-        multi-packet reassembly works. Asserted for the nuphy-air60 reference."""
-        if "nuphy" not in (SIM.firmware or ""):
-            self.skipTest("VID/PID assertion is specific to nuphy-air60 firmware")
+        multi-packet reassembly works."""
         desc = SIM.reassemble(SIM.control_in(get_descriptor(DESC_DEVICE)))
         self.assertGreaterEqual(len(desc), 12)
         vid = desc[8] | (desc[9] << 8)
         pid = desc[10] | (desc[11] << 8)
-        self.assertEqual((vid, pid), (0x05AC, 0x024F))
+        self.assertEqual((vid, pid), (0x258A, 0x010C))
 
 
 class TestIspJump(unittest.TestCase):
@@ -164,9 +155,9 @@ class TestKeyboardReport(unittest.TestCase):
     def test_6kro_report_carries_keycodes(self):
         """send_keyboard_report() must emit the pressed keycodes as an 8-byte EP1
         report (bytes 2..7 = keys; byte 0 = modifiers, sourced separately)."""
-        kb = Air60Sim()
+        kb = F75Sim()
         try:
-            kb.boot(usb=True)
+            kb.boot()
             kb.mark_usb_configured()
             reps = kb.send_report_direct([0x04, 0x05, 0x06])
         finally:
@@ -187,12 +178,12 @@ class TestKeyEvent(unittest.TestCase):
     the pressed key's row low while its column is scanned."""
 
     def test_keypress_resolves_keycode_and_sends_report(self):
-        # col 1, row 2 = KC_A (0x04) in the default keymap (row 2 is CAPS,A,S,D,...)
-        kb = Air60Sim()
+        # col 1, row 3 = KC_A (0x04) in the default keymap (row 3 is CAPS,A,S,D,...)
+        kb = F75Sim()
         try:
-            kb.boot(usb=True)
+            kb.boot()
             kb.mark_usb_configured()
-            kb.matrix.press(1, 2)
+            kb.matrix.press(1, 3)
             reps = kb.scan_for_report()
         finally:
             kb.close()
@@ -203,9 +194,9 @@ class TestKeyEvent(unittest.TestCase):
     def test_no_key_produces_no_events(self):
         # nothing pressed: the scan path still runs every loop, but with idle rows
         # held high test-side it must report no key (guards against phantom keys).
-        kb = Air60Sim()
+        kb = F75Sim()
         try:
-            kb.boot(usb=True)
+            kb.boot()
             reps = kb.scan_for_report(max_hits=80)  # no key staged -> expect none
         finally:
             kb.close()

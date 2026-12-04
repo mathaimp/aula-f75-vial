@@ -7,19 +7,12 @@ globals do. The 8051 has no hardware overflow detection -- SP wraps 0xFF->0x00
 and silently corrupts register bank 0 / the static data area. These tests measure
 the deepest reachable path and exercise the overflow behaviour as a tool for
 catching real overflows.
-
-Run from the repo root (inside `nix develop`, after building firmware):
-
-    meson compile -C build nuphy-air60_default_smk.hex
-    python3 -m unittest discover -s tests        # or: python3 tests/test_stack.py
-
-Override targets with env vars SMK_UCSIM (simulator) and SMK_FIRMWARE (.hex).
 """
 
 import unittest
 
 from sim import Sim
-from devices import Air60Sim
+from devices import F75Sim
 
 SIM = Sim()
 
@@ -42,12 +35,12 @@ class TestWorstCaseStack(unittest.TestCase):
     is the deepest *reachable* combination, not a provable global maximum."""
 
     def test_deepest_path_reaches_end_without_overflow(self):
-        kb = Air60Sim()
+        kb = F75Sim()
         try:
-            kb.boot(usb=True)
+            kb.boot()
             kb.paint_stack()                  # sentinel above the live frame
             kb.mark_usb_configured()          # enumerated host: usb_send_* gates on CONFIGURED
-            kb.matrix.press(1, 2)             # KC_A: real scan -> process_key_state -> EP1
+            kb.matrix.press(1, 3)             # KC_A: real scan -> process_key_state -> EP1
             reps = kb.scan_for_report()
             kb.nest_usb_descriptor()          # deepest USB ISR nested over the main loop
             peak = kb.stack_highwater()
@@ -60,7 +53,7 @@ class TestWorstCaseStack(unittest.TestCase):
         self.assertTrue(reps and reps[-1][2] == 0x04,
                         f"the real key path (KC_A) must have run; EP1 reports: {reps}")
         self.assertIn("EP0 IN", serr, "the deep USB ISR must have run to completion")
-        cap = Air60Sim.STACK_TOP - stack_base   # usable stack bytes for this build
+        cap = F75Sim.STACK_TOP - stack_base   # usable stack bytes for this build
         self.assertGreater(peak, 0, "stack high-water should be measurable")
         self.assertLess(peak, cap, f"stack peak {peak} must stay within {cap} bytes")
         print(f"\n[worst-case stack] deepest reached = {peak}/{cap} bytes")

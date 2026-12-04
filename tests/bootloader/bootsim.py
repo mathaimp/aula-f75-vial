@@ -12,9 +12,7 @@ import re
 import subprocess
 from pathlib import Path
 
-from sim import find_sim, load_symbols, read_intel_hex
-
-REPO_ROOT = Path(__file__).resolve().parent.parent
+from sim import REPO_ROOT, find_sim, load_symbols, read_intel_hex
 
 EP0_OUT_BUF = 0x1100
 USBIF1, USBIF2, OEP0CNT = 0x92, 0x93, 0x9E
@@ -40,13 +38,11 @@ def find_bootloader():
     env = os.environ.get("SMK_BOOTLOADER")
     if env and Path(env).exists():
         return env
-    candidates = (sorted(Path.cwd().glob("*_boot.hex"))
-                  + sorted(REPO_ROOT.glob("build/*_boot.hex"))
-                  + sorted(REPO_ROOT.glob("*_boot.hex")))
-    for c in candidates:  # prefer nuphy-air60 (the reference target)
-        if "nuphy" in c.name:
-            return str(c)
-    return str(candidates[0]) if candidates else None
+    for build in ("build", "build-vial"):
+        hex_path = REPO_ROOT / build / "aula-f75_boot.hex"
+        if hex_path.exists():
+            return str(hex_path)
+    return None
 
 
 def get_descriptor(desc_type, index=0, length=255, recipient=0x80):
@@ -72,7 +68,7 @@ class BootSim:
 
     def available(self):
         if not self.firmware or not Path(self.firmware).exists():
-            return "no bootloader .hex (build it: meson compile -C build nuphy-air60_boot.hex)"
+            return "no bootloader .hex (build it: meson compile -C build aula-f75_boot.hex)"
         try:
             subprocess.run([self.sim, "-v"], capture_output=True, timeout=10)
         except (OSError, subprocess.SubprocessError):

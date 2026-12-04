@@ -74,7 +74,7 @@ Boards without `vial_uid` stay plain VIA.
 ### Key engine
 
 [`src/smk/action.c`](../src/smk/action.c) is a portable re-implementation of the QMK action
-semantics Vial expects (host-tested: `tests/host/test_action.c`):
+semantics Vial expects (host-tested: `tests/unit/test_action.c`):
 
 - layers: `MO` `TG` `TO` `DF` `TT` `LM` `OSL`, `LT`, layer mask + default layer, transparent keys;
 - tap-hold `MT` / `LT` / `TT` with tapping term, permissive hold, hold on other key press, retro

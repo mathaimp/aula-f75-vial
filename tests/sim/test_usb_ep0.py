@@ -49,7 +49,7 @@ class Session:
             self.u.set_sfr(SIM.USBIF2, usbif2)
         if usbif1:
             self.u.set_sfr(SIM.USBIF1, usbif1)
-        self.u.cmd("pc 0x9000")
+        self.u.cmd("pc 0x%x" % SIM.SLED)
         self.u.run()
         return self
 
@@ -131,11 +131,12 @@ class TestStaleEvents(unittest.TestCase):
         self.assertEqual(s.packets, ref, s.output)
 
     def test_fast_host_setup_after_status_out(self):
+        product = Session().read(get_descriptor(DESC_STRING, index=2, length=255)).finish().lengths()
         s = (Session().setup(get_descriptor(DESC_DEVICE, length=64)).out()
              .setup(get_descriptor(DESC_STRING, index=2, length=255), right_after_out=True).out()
              .read(get_configuration())
              .finish())
-        self.assertEqual(s.lengths(), [8, 8, 2, 8, 8, 8, 2, 1], s.output)
+        self.assertEqual(s.lengths(), [8, 8, 2] + product + [1], s.output)
 
     def test_deferred_setup_is_not_discarded(self):
         s = Session().setup(get_descriptor(DESC_DEVICE, length=64)).deferred_setup(get_configuration())
@@ -164,7 +165,7 @@ class TestNoDataAndWrites(unittest.TestCase):
         self.assertEqual(s.sfr(EP0CON) & (IEP0STL | OEP0STL), IEP0STL | OEP0STL, s.output)
 
     def test_led_report_with_wrong_length_stalls(self):
-        s = Session().setup(set_report_output(length=2)).finish(EP0CON)
+        s = Session().setup(set_report_output(length=3)).finish(EP0CON)
         self.assertEqual(s.packets, [], s.output)
         self.assertEqual(s.sfr(EP0CON) & (IEP0STL | OEP0STL | OEP0RDY), IEP0STL | OEP0STL | OEP0RDY, s.output)
 

@@ -8,7 +8,7 @@
  * qualifiers below, which compile away on a host compiler. Everything it needs
  * from the firmware goes through the action_hal_* functions, which the
  * firmware implements in matrix.c and the host tests implement as fakes
- * (tests/host/test_action.c).
+ * (tests/unit/test_action.c).
  *
  * Event flow:
  *   matrix_task() --action_event()--> queue --> [tap-hold decision] -->

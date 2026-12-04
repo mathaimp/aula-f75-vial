@@ -4,13 +4,6 @@
 The layout checks read the built `.hex`; the rest drive it in the patched uCsim
 simulator, where the descriptors and the page-read path can be exercised the way
 a host would.
-
-Run from the repo root (inside `nix develop`, after building):
-
-    meson compile -C build nuphy-air60_boot.hex
-    python3 -m unittest discover -s tests
-
-Override targets with env vars SMK_UCSIM (simulator) and SMK_BOOTLOADER (.hex).
 """
 
 import unittest

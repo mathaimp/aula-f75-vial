@@ -37,8 +37,8 @@ jobs:
         nix develop --command meson setup build-vial-full
         -Dvia=enabled -Dvial=enabled --buildtype=release
 
-    - name: Key engine unit tests
-      run: nix develop --command meson test -C build-vial action --print-errorlogs
+    - name: Tests
+      run: nix develop --command meson test -C build-vial --print-errorlogs
 
     - name: Build firmware (both variants)
       run: |

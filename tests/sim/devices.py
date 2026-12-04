@@ -21,20 +21,21 @@ import subprocess
 import threading
 import time
 
-from sim import find_firmware, find_sim, load_symbols
+from sim import Sim, find_firmware, find_sim, load_symbols
 from pathlib import Path
 
-# --- Air60 matrix wiring (src/keyboards/nuphy-air60/kbdef.h) ----------------
+# --- AULA F75 matrix wiring (src/keyboards/aula-f75/kbdef.h) ----------------
 # P-register SFR addresses (src/sino51lib/sh68f90/sh68f90.h).
-P1, P2, P3, P5, P7 = 0x90, 0x98, 0xa0, 0x88, 0xf8
+P4, P5, P6, P7 = 0xb0, 0x88, 0xc0, 0xf8
 
 # Columns are driven low one at a time; each pressed key shorts its column to
 # its row, so the row reads low while that column is driven.
-COL_PIN = {0: (P5, 0), 1: (P5, 1), 2: (P5, 2),
-           3: (P3, 5), 4: (P3, 4), 5: (P3, 3), 6: (P3, 2), 7: (P3, 1), 8: (P3, 0),
-           9: (P2, 5), 10: (P2, 4), 11: (P2, 3), 12: (P2, 2), 13: (P2, 1), 14: (P2, 0),
-           15: (P1, 5)}
-ROW_PIN = {0: (P7, 1), 1: (P7, 2), 2: (P7, 3), 3: (P5, 3), 4: (P5, 4)}
+COL_PIN = {0: (P6, 0), 1: (P6, 1), 2: (P6, 2), 3: (P6, 3),
+           4: (P6, 4), 5: (P6, 5), 6: (P6, 6), 7: (P6, 7),
+           8: (P5, 0), 9: (P5, 1), 10: (P5, 2), 11: (P5, 7),
+           12: (P4, 0), 13: (P4, 2), 14: (P4, 3)}
+MATRIX_COLS = 15
+ROW_PIN = {0: (P7, 0), 1: (P7, 1), 2: (P7, 2), 3: (P7, 3), 4: (P5, 3), 5: (P5, 4)}
 
 
 class UcsimSession:
@@ -205,10 +206,9 @@ class UcsimSession:
         return int(m[-1], 16) if m else None
 
 
-class Air60Sim(UcsimSession):
-    """A UcsimSession wired up as the Air60 board: the CONN_MODE switch and the
-    key matrix (KeyMatrix) are driven test-side, so the simulator stays a pure
-    SH68F90. Resolves the firmware addresses it needs from the SDCC `.map`."""
+class F75Sim(UcsimSession):
+    """A UcsimSession wired up as the AULA F75: the key matrix (KeyMatrix) is
+    driven test-side, so the simulator stays a pure SH68F90. Resolves the firmware addresses it needs from the SDCC `.map`."""
 
     def __init__(self, firmware=None, sim=None):
         super().__init__(firmware, sim)
@@ -242,22 +242,27 @@ class Air60Sim(UcsimSession):
         usb_send_* gates on CONFIGURED, report-path tests must mark it first."""
         self.cmd("set mem xram 0x%x 0x02" % self._a("usb_device_state"))
 
-    def boot(self, usb=True):
-        """Boot from reset to the main loop. Only the real-time delays are
-        skipped (they are calibrated busy-loops that would otherwise spin for
-        millions of sim cycles). No matrix-buffer wipe is needed: the SH68F90
-        model reads idle input pins high (pull-ups), so the boot-time scans see
-        no keys. The CONN_MODE switch (P5.5) likewise idles high == USB; for RF
-        we pull it low before kb_init samples it."""
-        self.matrix.usb_mode = usb
+    def boot(self, keymap=()):
+        """Boot from reset to the main loop; returns the address it stopped at.
+        Only the real-time delays are skipped (calibrated busy-loops that would
+        spin for millions of sim cycles). Idle pins read high, so no key is down
+        and the mode switch says wired.
+
+        `keymap` is ((row, col, keycode), ...): layer 0 entries of the default
+        keymap to replace, before the firmware loads it."""
         self.cmd("reset")
+        # The simulator models single-bit pin reads only for some P5/P7 pins; the
+        # mode switch (P7.4) is read from the latch, so put "not 2.4 GHz" there.
+        self.set_sfr(P7, 0xFF)
+        for row, col, kc in keymap:
+            addr = self._a("keymaps") + (row * MATRIX_COLS + col) * 2
+            self.cmd("set mem rom 0x%x 0x%02x 0x%02x" % (addr, kc & 0xFF, kc >> 8))
         self.cmd("set mem rom 0x%x 0x22" % self._a("delay_us"))   # RET
         self.cmd("set mem rom 0x%x 0x22" % self._a("delay_ms"))   # RET
-        if not usb:
-            self.set_pin(P5, 0xff & ~0x20)       # CONN_MODE = RF
         self.brk(self._a("kb_update_switches"))
-        self.run()
+        out = self.run()
         self.cmd("delete")
+        return self.stopped_at(out)
 
     def scan_for_report(self, max_hits=200):
         """Run the matrix scan, servicing every row read from the test-side
@@ -279,55 +284,38 @@ class Air60Sim(UcsimSession):
         return the EP1 reports captured. This tests the report path itself,
         independent of the matrix; must be booted in USB mode first (so the
         report goes to EP1, not the RF link). Stages a return frame on the
-        firmware's stack so the function returns onto a NOP sled at 0x9000."""
+        firmware's stack so the function returns onto the NOP sled."""
         report = [0x00, 0x00] + (list(keys) + [0] * 6)[:6]
         base = 0x85
-        self.cmd("set mem rom 0x9000 " + " ".join(["0x00"] * 16))
+        self.cmd("set mem rom 0x%x " % Sim.SLED + " ".join(["0x00"] * 16))
         self.cmd("set mem xram 0x%x %s"
                  % (self._a("keyboard_report"), " ".join("0x%02x" % b for b in report)))
-        self.cmd("set mem iram 0x%x 0x00" % (base + 1))
-        self.cmd("set mem iram 0x%x 0x90" % (base + 2))     # return high byte -> 0x90xx
+        self.cmd("set mem iram 0x%x 0x%02x" % (base + 1, Sim.SLED & 0xFF))
+        self.cmd("set mem iram 0x%x 0x%02x" % (base + 2, Sim.SLED >> 8))
         self.set_sfr(0x81, base + 2)                        # SP
         self.cmd("pc 0x%x" % self._a("send_keyboard_report"))
-        self.brk(0x9000)
+        self.brk(Sim.SLED)
         self.run()
         self.cmd("delete")
         return self.ep1_reports()
 
     def ep1_reports(self):
-        """Every EP1 (keyboard) report the SIE has logged, as byte lists."""
-        return [[int(x, 16) for x in m.split()]
+        """Every keyboard report the SIE has logged on EP1, as 8-byte lists.
+        VIA builds share EP1 and put Report ID 3 in front; that is dropped."""
+        reps = [[int(x, 16) for x in m.split()]
                 for m in re.findall(r"\[SIE\] EP1 IN \d+ bytes:((?: [0-9a-f]{2})*)",
                                     self.stderr_text())]
-
-    def _xdata_static(self, module, name):
-        """Address of a module-static __xdata symbol (SDCC mangles statics as
-        F<module>$<name>$..., which load_symbols' `_name` match skips)."""
-        pat = re.compile(r"^[A-Z]:\s+([0-9A-Fa-f]+)\s+F%s\$%s\$"
-                         % (re.escape(module), re.escape(name)))
-        with open(Path(self.firmware).with_suffix(".map")) as f:
-            for line in f:
-                m = pat.match(line)
-                if m:
-                    return int(m.group(1), 16)
-        raise KeyError("%s$%s not found in .map" % (module, name))
-
-    def console_text(self):
-        """Decode the console ring buffer to text. dprint_str() (the boot banner,
-        key logs, ...) writes here; on hardware it is drained over USB EP2. Read
-        at the main loop -- before console_task() first runs -- it still holds the
-        boot banner."""
-        cb = self._xdata_static("console", "console_buf")
-        raw = self.get_xram(cb, 128)
-        return "".join(chr(b) if 32 <= b < 127 else " " for b in raw)
+        return [r[1:] if len(r) == 9 and r[0] == 3 else r for r in reps]
 
     def fire_usb_vector(self):
         """Park on a NOP sled, raise USBIF1.SETUPIF, and let the CPU accept the
         USB interrupt. Returns (sp_before, sp_after, stopped_addr) so a test can
         check the 2-byte return-address push and the vector target (0x3b). Must
         be booted first (so EA / IEN1.EUSB are set by usb_init)."""
-        self.cmd("set mem rom 0x9000 " + " ".join(["0x00"] * 16))   # NOP sled
-        self.cmd("pc 0x9000")
+        self.cmd("set mem rom 0x%x " % Sim.SLED + " ".join(["0x00"] * 16))   # NOP sled
+        self.cmd("pc 0x%x" % Sim.SLED)
+        self.set_sfr(0xa8, 0x80)                       # IEN0: EA only
+        self.set_sfr(0xa9, 0x01)                       # IEN1: USB only, no timer nests
         pre = self.get_sfr(0x81)                       # SP before the IRQ
         self.set_sfr(0x92, 0x10)                       # USBIF1.SETUPIF
         self.brk(0x3b)
@@ -386,15 +374,13 @@ class Air60Sim(UcsimSession):
 
 
 class KeyMatrix:
-    """The Air60 key matrix, emulated test-side. Holds the set of pressed
+    """The F75 key matrix, emulated test-side. Holds the set of pressed
     (col, row) keys and, whenever the firmware is reading the rows, drives the
     external pin levels: each row idles high (pull-up) and is pulled low only if
-    a pressed key on the currently-scanned column shorts it there. Also presents
-    the CONN_MODE switch (P5.5: 1=USB, 0=RF) via `usb_mode`."""
+    a pressed key on the currently-scanned column shorts it there."""
 
     def __init__(self):
         self.pressed = set()
-        self.usb_mode = True
 
     def press(self, col, row):
         self.pressed.add((col, row))
@@ -405,33 +391,17 @@ class KeyMatrix:
     def clear(self):
         self.pressed.clear()
 
-    def _col_driven_low(self, sess, col, port_cache):
-        sfr, bit = COL_PIN[col]
-        v = port_cache.get(sfr)
-        if v is None:
-            v = port_cache[sfr] = sess.get_sfr(sfr) or 0
-        return (v & (1 << bit)) == 0
-
     def inject(self, sess):
-        """Drive the external pin levels of P5/P7 for the column being scanned:
-        idle rows high, pull a pressed key's row low only while its column is
-        driven (so the multiplexed scan never sees a phantom)."""
-        port_cache = {}
-        low_rows = set()
-        for (c, r) in self.pressed:
-            if self._col_driven_low(sess, c, port_cache):
-                low_rows.add(r)
-        # P7 pin level: rows R0-R2 = bits 1-3 (rest float high)
-        p7 = 0xFF
-        for r in (0, 1, 2):
-            if r in low_rows:
-                p7 &= ~(1 << ROW_PIN[r][1])
-        sess.set_pin(P7, p7)
-        # P5 pin level: rows R3-R4 = bits 3-4; bit5 = CONN_MODE (1=USB, 0=RF)
-        p5 = 0xFF
-        if not self.usb_mode:
-            p5 &= ~0x20
-        for r in (3, 4):
-            if r in low_rows:
-                p5 &= ~(1 << ROW_PIN[r][1])
-        sess.set_pin(P5, p5)
+        """Set the P5/P7 pin levels for the column being scanned. P7.4 stays
+        high: with it low the mode switch would say 2.4 GHz."""
+        latch = {}
+        level = {P5: 0xFF, P7: 0xFF}
+        for col, row in self.pressed:
+            port, bit = COL_PIN[col]
+            if port not in latch:
+                latch[port] = sess.get_sfr(port) or 0
+            if not latch[port] & (1 << bit):
+                row_port, row_bit = ROW_PIN[row]
+                level[row_port] &= ~(1 << row_bit)
+        for port, value in level.items():
+            sess.set_pin(port, value)

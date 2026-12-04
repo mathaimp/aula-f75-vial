@@ -92,7 +92,7 @@ endif
 
 if get_option('buildtype') == 'debug'
     cc_base_args += '-DDEBUG=1'
-    cc_base_args += '--debug'  # emit SDCC .cdb for source-level tests (tests/sim.py)
+    cc_base_args += '--debug'  # emit SDCC .cdb (source-line map)
 
     debug_sink = get_option('debug_sink')
     if debug_sink == 'console' or debug_sink == 'both'
@@ -180,6 +180,8 @@ lib_user = custom_target(
     output : 'user.lib',
     command : [sdar, sdar_args, '@OUTPUT@', '@INPUT@'],
 )
+
+test_firmware = {} # the AULA F75 images, for the tests at the end
 
 foreach keyboard, board : keyboards
     platform = board['platform']
@@ -339,6 +341,9 @@ foreach keyboard, board : keyboards
             depends : boot_placement,
             command : [packihx, '@INPUT@'],
         )
+        if keyboard == 'aula-f75'
+            test_firmware += {'boot' : hex_boot}
+        endif
 
         if sinodude.found() and board.has_key('icp_part')
             # Reset at 0x0000 must already jump to the bootloader, as the stock one lays it out.
@@ -514,6 +519,9 @@ foreach keyboard, board : keyboards
             depends : interrupt_check,
             command : [packihx, '@INPUT@'],
         )
+        if hex_smk_target_name == 'aula-f75_default_smk.hex'
+            test_firmware += {'smk' : hex_smk}
+        endif
 
         if build_boot
             hex_full = custom_target(
@@ -632,22 +640,35 @@ endforeach
 
 alias_target('examples', example_hexes)
 
-# Simulator-based firmware tests, run in the patched uCsim simulator (flake
-# package ucsim-sh68f90). Discovers every tests/test_*.py so new test files are
-# picked up automatically. Only registered when both the simulator and python3
-# are available; the suite itself skips if no firmware .hex has been built yet.
+# Firmware tests, run in the patched uCsim simulator (flake package
+# ucsim-sh68f90) against the AULA F75 image of this build directory. One meson
+# test per file, so they run in parallel.
 sim = find_program('ucsim-sh68f90', required : false)
-py = find_program('python3', required : false)
-if sim.found() and py.found()
-    test(
-        'sim-tests',
-        py,
-        args : ['-m', 'unittest', 'discover', '-s', join_paths(dir_base, 'tests'), '-t', join_paths(dir_base, 'tests')],
-        env : {'SMK_UCSIM' : sim.full_path()},
-        # full suite is ~30s locally and most tests boot through real init;
-        # bump well above the meson 30s default so slower CI runners pass.
-        timeout : 300,
-    )
+if sim.found()
+    sim_tests = {
+        'sim' : ['boot', 'stack', 'tap_hold', 'usb', 'usb_ep0'],
+        'bootloader' : get_option('boot').enabled() ? ['boot_chord', 'boot_isp'] : [],
+    }
+    foreach suite, names : sim_tests
+        foreach name : names
+            test(
+                name,
+                py,
+                suite : suite,
+                args : ['-m', 'unittest', '-v', 'test_' + name],
+                workdir : dir_base / 'tests' / suite,
+                env : {
+                    'PYTHONPATH' : dir_base / 'tests/sim',
+                    'PYTHONDONTWRITEBYTECODE' : '1',
+                    'SMK_UCSIM' : sim.full_path(),
+                    'SMK_FIRMWARE' : test_firmware['smk'].full_path(),
+                    'SMK_BOOTLOADER' : suite == 'bootloader' ? test_firmware['boot'].full_path() : '',
+                },
+                depends : suite == 'bootloader' ? test_firmware['boot'] : test_firmware['smk'],
+                timeout : 300,
+            )
+        endforeach
+    endforeach
 endif
 
 # Host unit tests for the portable key action engine (src/smk/action.c):
@@ -656,7 +677,7 @@ test(
     'action',
     executable(
         'test_action',
-        ['src/smk/action.c', 'tests/host/test_action.c'],
+        ['src/smk/action.c', 'tests/unit/test_action.c'],
         include_directories : include_directories('src/smk'),
         c_args : ['-std=gnu2x', '-Wall', '-Wextra', '-Werror', '-DACTION_TAP_DANCE', '-DACTION_COMBO', '-DACTION_KEY_OVERRIDE', '-DACTION_EXTRAS'],
         native : true,

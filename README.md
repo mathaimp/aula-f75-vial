@@ -234,13 +234,14 @@ the AULA factory bootloader instead.
 meson setup build                                  # any board, default options
 meson compile -C build nuphy-air60_default_smk.hex # <board>_<layout>_smk.hex
 meson compile -C build nuphy-air60_default_flash   # write it with sinowisp
-meson test -C build-vial action                    # key engine unit + stress tests (host gcc)
+meson test -C build-vial                           # all tests; add `action` for just the key engine
 ```
 
 - **Options** (`meson configure`): `via`, `vial`, `nkro`, `sleep`, `rgb_default_off`,
   `fn_row_media`, `autotype`, `rf_diag`, … — see [`meson.options`](meson.options).
-- **Simulator tests** (`tests/`, patched uCsim from the flake) exercise USB and the report path on
-  the NuPhy Air60 target; run them against a debug build (`--buildtype=debug`).
+- **Tests** ([`tests/`](tests)): `unit/` runs the key engine on the PC; `sim/` and `bootloader/` run
+  the real AULA F75 images in a simulator (patched uCsim, from the flake). `meson test` builds what
+  they need. CI runs them on every push to `main`, and before a release.
 - **[`tools/vial_probe.py`](tools/vial_probe.py)** checks the whole Vial protocol on a connected
   keyboard, read-only.
 - **Debug console**: debug builds send their log as HID reports; `smk-console`
