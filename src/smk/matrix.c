@@ -23,7 +23,7 @@ matrix_col_t matrix[MATRIX_COLS];
 matrix_col_t matrix_previous[MATRIX_COLS];
 
 #ifdef MATRIX_INTERLEAVED_SCAN
-/* Two-bit per-key vertical counter for 4-scan (~12 ms) release debounce. */
+/* Two-bit per-key vertical counter for the 3-scan release debounce. */
 static matrix_col_t debounce_cnt0[MATRIX_COLS];
 static matrix_col_t debounce_cnt1[MATRIX_COLS];
 #endif
@@ -251,10 +251,11 @@ void matrix_scan_col(uint8_t col)
     debounce_cnt0[col] &= rel_cand;
     debounce_cnt1[col] &= rel_cand;
 
-    /* Asymmetric debounce: 0 ms eager press, 4-scan (~12 ms) deferred release. */
+    /* Asymmetric debounce: eager press; a release needs 3 scans in a row, i.e.
+     * 6 ms open (stock: 4 ms, but it also delays the press by as much). */
     matrix_col_t next = (matrix_col_t)(cur | press);
 
-    const matrix_col_t done = (matrix_col_t)(rel_cand & debounce_cnt0[col] & debounce_cnt1[col]);
+    const matrix_col_t done = (matrix_col_t)(rel_cand & debounce_cnt1[col]);
     next &= (matrix_col_t)~done;
 
     const matrix_col_t inc = (matrix_col_t)(rel_cand & (matrix_col_t)~done);

@@ -528,8 +528,8 @@ Enabling `MATRIX_INTERLEAVED_SCAN` in `src/keyboards/aula-f75/kbdef.h` decouples
    - On each `200 µs` tick (`col = 0..14`), `indicators_subframe()` parks PWM (`PWM_CON_PARKED`), `matrix_scan_col(col)` drives only column `col` LOW, waits `6 µs` for row pull-ups to settle, samples rows twice (`2 µs` apart) with a `sample1 == sample2` glitch filter while PWM is parked (`0 mA` LED current), and then `aula_rgb_load_column(col)` loads the 18 PWM duties and starts the hardware-timed illumination pulse on that same active column.
    - **Full-matrix scan rate doubles** from `158.2 Hz` (`6.32 ms`) to **`333.3 Hz` (`3.00 ms` = `15 × 200 µs`)**, while eliminating the once-per-frame `320 µs` dark gap.
 2. **Asymmetric eager-press / per-key debounced-release & HID report coalescing (`src/smk/matrix.c`, `src/smk/model.c`):**
-   - **Press (`0 -> 1`):** Registers **eagerly (`0 ms` debounce delay)** on the first glitch-checked scan and sets `debounce_cnt = 3` (`4` scans = `12.0 ms`) using a 2-bit vertical counter (`debounce_cnt0[15]`, `debounce_cnt1[15]` — `30 B` XRAM total for all 90 matrix positions).
-   - **Release (`1 -> 0`):** Requires **4 consecutive released scans (`12.0 ms`)** before clearing `matrix_debounced[col]`, filtering mechanical switch bounce and electrical release chatter.
+   - **Press (`0 -> 1`):** Registers **eagerly (`0 ms` debounce delay)** on the first glitch-checked scan. Releases are counted with a 2-bit vertical counter (`debounce_cnt0[15]`, `debounce_cnt1[15]` — `30 B` XRAM total for all 90 matrix positions).
+   - **Release (`1 -> 0`):** Requires **3 consecutive released scans (`6.0 ms` open)** before clearing `matrix[col]`, filtering mechanical switch bounce and electrical release chatter.
    - **HID report batching (`report_batching` / `report_dirty`):** `matrix_task()` brackets its 90-key delta scan in `model_begin_report_batch()` / `model_end_report_batch()` so multi-key rollover or chord changes within a scan coalesce into a **single** USB / 2.4G / BT HID report transmission.
 3. **Hardware-timed `100.0 µs` PWM window via `_INT_PWM0` (`src/sino51lib/pwm.c`, `indicators.c`):**
    - Following the stock AULA F75 firmware (`0x6C42`–`0x6D4A`), `_INT_PWM0` is enabled (`IEN1 |= _EPWM0`) at **priority level 2** (`IPH1 |= _EPWM0; IPL1 &= ~_EPWM0` — above `Timer2` at priority 0, below `EUART0` at priority 3).
@@ -543,7 +543,7 @@ Enabling `MATRIX_INTERLEAVED_SCAN` in `src/keyboards/aula-f75/kbdef.h` decouples
 | --- | --- | --- | --- |
 | **Full-Matrix Scan Period** | `6.32 ms` (`158.2 Hz`) | **`3.00 ms` (`333.3 Hz`)** | **2.11× faster scan rate (`-52.5%` period)** |
 | **Key Press Debounce Delay** | None (single-scan raw pass-through) | **`0 ms` eager press** (`6 + 2 µs` glitch-checked) | **Immediate press registration preserved** |
-| **Key Release Debounce Protection** | `0 ms` (vulnerable to switch chatter) | **`12.0 ms` (`4` scans)** per-key vertical counter | **Eliminates release chatter / double-taps** |
+| **Key Release Debounce Protection** | `0 ms` (vulnerable to switch chatter) | **`6.0 ms` (`3` scans)** per-key vertical counter | **Eliminates release chatter / double-taps** |
 | **Worst-Case Key Press Latency** | `~6.32 ms` | **`~3.00 ms`** | **`-3.32 ms` (`2.11×` lower latency)** |
 | **Average Key Press Latency** | `~3.16 ms` | **`~1.50 ms`** | **`-1.66 ms` (`2.11×` lower latency)** |
 | **Multi-Key HID Report Coalescing** | 1 USB/RF report per changed key | **1 coalesced report per scan sweep** | **Eliminates multi-key report bursts** |
