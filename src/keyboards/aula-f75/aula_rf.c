@@ -250,6 +250,17 @@ static __bit settings_restored;
  */
 #define RF_PROBE_TICKS    250u /* 250 * 400 us = 100 ms */
 #define RF_PROBE_MISSES   10   /* 10 * 100 ms = 1.0 s disconnect tolerance */
+/*
+ * While reports are flowing their ACKs already prove the link, and a probe's
+ * reply wait (~5 ms) would hold the next report back. So a periodic probe goes
+ * out only once no report has been sent for RF_PROBE_QUIET, and is skipped for
+ * at most RF_PROBE_MAX_SKIPS periods in a row (then sent anyway, ~500 ms).
+ * The Lock-key follow-up probes are not deferred.
+ */
+#define RF_PROBE_QUIET     50u /* 50 * 400 us = 20 ms without a report */
+#define RF_PROBE_MAX_SKIPS 4u
+static volatile __xdata uint8_t quiet_ticks; /* since the last report frame, saturating */
+static __xdata uint8_t          probe_skips;
 #define RF_FOLLOWUP_TICKS 38u  /* 38 * 400 us ~= 15 ms */
 #define RF_FOLLOWUP_COUNT 5u   /* +15..75 ms window after a Lock-key change */
 static volatile __xdata uint8_t probe_ticks;
@@ -320,33 +331,269 @@ __xdata uint8_t rf_batt_pct;
 #define RF_Q_SLOTS 6
 #define RF_Q_SIZE  28
 static __xdata uint8_t q_buf[RF_Q_SLOTS][RF_Q_SIZE];
-static __xdata uint8_t heal_frame[RF_Q_SIZE]; /* the last keyboard report frame */
 static __xdata uint8_t q_head;
 static __xdata uint8_t q_tail;
 static __xdata uint8_t q_count;
 
 /*
- * Report pacing and healing.
+ * Report delivery: one exchange at a time, resend until ACKed.
  *
- * The module acknowledges every report frame (02 02 / 02 03, see above) but
- * has no flow control ("module ready" P4.7 is always high), so frames sent
- * back to back could reach it while it was still busy with the previous one:
- * the tap of a tap-hold key -- press and release in the same instant -- lost
- * its press, and a lost release left a key "held" on the host, auto-repeating
- * until the next frame. So:
- *  - after a report frame, the next one waits for its ACK, at most
- *    RF_ACK_WAIT_TICKS (never stalls if an ACK goes missing);
- *  - RF_HEAL_TICKS after the last keyboard report, if nothing else is queued,
- *    that report is sent once more: the host already has that state, unless
- *    a frame got lost, and then it heals before auto-repeat (>= 250 ms) kicks in.
+ * The module ACKs every report frame (02 02 / 02 03) 2 to 8 ms after it is
+ * sent, longer on Bluetooth under load. Whether that means delivery over the
+ * air or only receipt by the module is not known. Measured (debug console, 2026-11):
+ *  - a status probe sent while a report awaits its ACK costs that report its
+ *    ACK, every time (8 of 8 on 2.4 GHz): the report or its ACK is lost;
+ *  - on Bluetooth some ACKs arrive after 8 ms.
+ * So, like Keychron's wireless layer:
+ *  - a report stays at the head of the queue until its ACK arrives;
+ *  - no ACK within RF_ACK_TIMEOUT_* -> the same frame is sent again, up to
+ *    RF_TX_TRIES sends in all, then dropped (reports are full snapshots, so a
+ *    duplicate is harmless and the next report carries the state anyway);
+ *  - a status probe waits while a report is in flight, and a report waits
+ *    while a probe awaits its 02 06 reply (probe_wait);
+ *  - the old "heal" frame (the last report resent 30 ms later) is gone: it was
+ *    up to 40% of all frames, each one delaying the next real report.
  */
-#define RF_ACK_WAIT_TICKS 20u /* 20 * 400 us = 8 ms */
-#define RF_HEAL_TICKS     75u /* 75 * 400 us = 30 ms */
-static volatile __xdata uint8_t ack_wait;
-static volatile __xdata uint8_t heal_ticks;
-static volatile __bit           heal_due;
-static __bit                    heal_valid;
-static __bit                    heal_sending;
+#define RF_ACK_TIMEOUT_24G 25u /* 25 * 400 us = 10 ms */
+#define RF_ACK_TIMEOUT_BT  50u /* 50 * 400 us = 20 ms */
+#define RF_TX_TRIES        3u  /* sends per report, first one included */
+static volatile __xdata uint8_t ack_wait;   /* ticks left for the head's ACK */
+static volatile __xdata uint8_t probe_wait; /* ticks left for a probe's 02 06 */
+static __bit                    tx_inflight; /* the head report is awaiting its ACK */
+static __xdata uint8_t          tx_tries;    /* sends of the head report so far */
+
+static uint8_t rf_ack_timeout(void)
+{
+    return (link_state == RF_LINK_BT) ? RF_ACK_TIMEOUT_BT : RF_ACK_TIMEOUT_24G;
+}
+
+/*
+ * Report-path statistics, debug builds only (`smk-console`). Every ~2 s with
+ * traffic, and only once the console has drained (it drops what overflows):
+ *
+ *   rfs s= a= m= r= d= l= nz= ow= tf= pc= q= lat=min/avg/max b=b0,b1,b2,b3,b4
+ *
+ *   s   report frames sent (resends included)
+ *   a   ACKs for the report in flight      m   ACK timeouts
+ *   r   resends after a timeout            d   reports dropped after RF_TX_TRIES
+ *   l   ACKs with nothing in flight (late, or a stray)
+ *   nz  ACKs with a non-zero byte 2..4 (last one printed on an "rfnz" line)
+ *   ow  full queue: newest queued report replaced
+ *   tf  sends refused by rf_send_frame()   pc  probes sent (now never mid-flight)
+ *   q   deepest queue in the window
+ *   lat ACK latency in 400 us ticks    b   <=0.8, <=2, <=4, <=8, >8 ms
+ *
+ * then, on the next drained pass (both lines do not fit the 128-byte buffer):
+ *
+ *   rft lp= lm= ap=avg/max qw=avg/max pr=avg/max ps=
+ *
+ *   lp  main-loop passes in the window (period = 2000 ms / lp)
+ *   lm  longest gap between two passes, ticks
+ *   ap  ACK processing delay: last ACK byte received -> handled, ticks
+ *   qw  queue wait: report queued -> first sent, ticks
+ *   pr  probe reply: probe sent -> 02 06 handled, ticks
+ *   ps  periodic probes skipped because reports were flowing
+ *
+ * Counters cover one window and restart after each print.
+ */
+#if DEBUG == 1
+#    define RF_STAT_WINDOW 5000u /* 5000 * 400 us = 2 s */
+static volatile __xdata uint16_t st_ticks;
+static __xdata uint16_t          st_mark;
+static __xdata uint16_t          st_t0;
+static __xdata uint16_t st_sent, st_ack, st_miss, st_resend, st_drop, st_late, st_nz, st_ow, st_tf,
+    st_pc;
+static __xdata uint16_t st_lat_sum;
+static __xdata uint8_t  st_lat_min, st_lat_max, st_qmax;
+static __xdata uint16_t st_bucket[5];
+static __xdata uint8_t  st_nz_last[4]; /* cmd, byte 2, 3, 4 */
+static __bit            st_nz_print;
+static __bit            st_pend2; /* the "rft" line is still to print */
+static __xdata uint16_t st_pskip, st_loops, st_loop_last;
+static __xdata uint8_t  st_loop_max;
+static volatile __xdata uint16_t st_rx_tick; /* tick of the last received byte (ISR) */
+static __xdata uint16_t st_ap_sum, st_ap_n, st_qw_sum, st_qw_n, st_pr_sum, st_pr_n, st_pr_t0;
+static __xdata uint8_t  st_ap_max, st_qw_max, st_pr_max;
+static __xdata uint16_t st_q_t[RF_Q_SLOTS]; /* enqueue tick per slot */
+
+static uint8_t st_clip(uint16_t d)
+{
+    return (d > 255u) ? 255u : (uint8_t)d;
+}
+
+static uint16_t st_now(void)
+{
+    uint16_t t;
+    __critical
+    {
+        t = st_ticks;
+    }
+    return t;
+}
+
+static void st_reset(void)
+{
+    st_sent = st_ack = st_miss = st_resend = st_drop = st_late = st_nz = st_ow = st_tf = st_pc = 0;
+    st_pskip = st_loops = 0;
+    st_loop_max = st_ap_max = st_qw_max = st_pr_max = 0;
+    st_ap_sum = st_ap_n = st_qw_sum = st_qw_n = st_pr_sum = st_pr_n = 0;
+    st_lat_sum = 0;
+    st_lat_min = 0xFFu;
+    st_lat_max = 0;
+    st_qmax    = 0;
+    for (uint8_t i = 0; i < 5u; i++) {
+        st_bucket[i] = 0;
+    }
+}
+
+static void st_sent_frame(void)
+{
+    st_t0 = st_now();
+    st_sent++;
+}
+
+/* Called for every report ACK, before the flush logic consumes it. */
+static void st_ack_frame(void)
+{
+    {
+        uint16_t rx;
+        __critical
+        {
+            rx = st_rx_tick;
+        }
+        const uint8_t d = st_clip((uint16_t)(st_now() - rx));
+        st_ap_sum += d;
+        st_ap_n++;
+        if (d > st_ap_max) {
+            st_ap_max = d;
+        }
+    }
+    if (rx_buf[2] != 0u || rx_buf[3] != 0u || rx_buf[4] != 0u) {
+        st_nz++;
+        st_nz_last[0] = rx_buf[1];
+        st_nz_last[1] = rx_buf[2];
+        st_nz_last[2] = rx_buf[3];
+        st_nz_last[3] = rx_buf[4];
+        st_nz_print   = 1;
+    }
+    if (!tx_inflight) {
+        st_late++;
+        return;
+    }
+    {
+        const uint16_t d   = (uint16_t)(st_now() - st_t0);
+        const uint8_t  lat = (d > 255u) ? 255u : (uint8_t)d;
+        st_ack++;
+        st_lat_sum += lat;
+        if (lat < st_lat_min) {
+            st_lat_min = lat;
+        }
+        if (lat > st_lat_max) {
+            st_lat_max = lat;
+        }
+        st_bucket[(lat <= 2u) ? 0u : (lat <= 5u) ? 1u : (lat <= 10u) ? 2u : (lat <= 20u) ? 3u : 4u]++;
+    }
+}
+
+static void st_enq(uint8_t slot)
+{
+    st_q_t[slot] = st_now();
+}
+
+static void st_first_send(uint8_t slot)
+{
+    const uint8_t d = st_clip((uint16_t)(st_now() - st_q_t[slot]));
+    st_qw_sum += d;
+    st_qw_n++;
+    if (d > st_qw_max) {
+        st_qw_max = d;
+    }
+}
+
+static void st_probe_reply(void)
+{
+    const uint8_t d = st_clip((uint16_t)(st_now() - st_pr_t0));
+    st_pr_sum += d;
+    st_pr_n++;
+    if (d > st_pr_max) {
+        st_pr_max = d;
+    }
+}
+
+static void st_loop(void)
+{
+    const uint16_t now = st_now();
+    const uint8_t  d   = st_clip((uint16_t)(now - st_loop_last));
+    st_loop_last       = now;
+    st_loops++;
+    if (d > st_loop_max) {
+        st_loop_max = d;
+    }
+}
+
+static void st_task(void)
+{
+    st_loop();
+    if (st_pend2) {
+        if (!console_is_drained()) {
+            return;
+        }
+        st_pend2 = 0;
+        dprintf("rft lp=%u lm=%u ap=%u/%u qw=%u/%u pr=%u/%u ps=%u\r\n", st_loops,
+                (unsigned)st_loop_max, st_ap_n ? st_ap_sum / st_ap_n : 0u, (unsigned)st_ap_max,
+                st_qw_n ? st_qw_sum / st_qw_n : 0u, (unsigned)st_qw_max,
+                st_pr_n ? st_pr_sum / st_pr_n : 0u, (unsigned)st_pr_max, st_pskip);
+        if (st_nz_print) {
+            st_nz_print = 0;
+            dprintf("rfnz c=%02x %02x %02x %02x\r\n", (unsigned)st_nz_last[0],
+                    (unsigned)st_nz_last[1], (unsigned)st_nz_last[2], (unsigned)st_nz_last[3]);
+        }
+        st_reset();
+        st_loop_last = st_now(); /* this pass's printing is not a loop gap */
+        return;
+    }
+    if ((uint16_t)(st_now() - st_mark) < RF_STAT_WINDOW || !console_is_drained()) {
+        return;
+    }
+    st_mark = st_now();
+    if (st_sent == 0u && st_late == 0u && st_nz == 0u) {
+        return;
+    }
+    dprintf("rfs s=%u a=%u m=%u r=%u d=%u l=%u nz=%u ow=%u tf=%u pc=%u q=%u lat=%u/%u/%u "
+            "b=%u,%u,%u,%u,%u\r\n",
+            st_sent, st_ack, st_miss, st_resend, st_drop, st_late, st_nz, st_ow, st_tf, st_pc,
+            (unsigned)st_qmax, (unsigned)(st_ack ? st_lat_min : 0u),
+            (unsigned)(st_ack ? st_lat_sum / st_ack : 0u), (unsigned)st_lat_max, st_bucket[0],
+            st_bucket[1], st_bucket[2], st_bucket[3], st_bucket[4]);
+    st_pend2     = 1;
+    st_loop_last = st_now();
+}
+#    define ST_TICK()       (st_ticks++)
+#    define ST_SENT(cmd)    st_sent_frame()
+#    define ST_ACK()        st_ack_frame()
+#    define ST_INC(c)       ((c)++)
+#    define ST_QDEPTH(n)    do { if ((n) > st_qmax) st_qmax = (n); } while (0)
+#    define ST_PROBE()      do { st_pc++; st_pr_t0 = st_now(); } while (0)
+#    define ST_TASK()       st_task()
+#    define ST_INIT()       st_reset()
+#    define ST_RX()         (st_rx_tick = st_ticks)
+#    define ST_ENQ(slot)    st_enq(slot)
+#    define ST_FIRST(slot)  do { if (tx_tries == 0u) st_first_send(slot); } while (0)
+#    define ST_PREPLY()     do { if (probe_wait != 0u) st_probe_reply(); } while (0)
+#else
+#    define ST_TICK()       ((void)0)
+#    define ST_SENT(cmd)    ((void)0)
+#    define ST_ACK()        ((void)0)
+#    define ST_INC(c)       ((void)0)
+#    define ST_QDEPTH(n)    ((void)0)
+#    define ST_PROBE()      ((void)0)
+#    define ST_TASK()       ((void)0)
+#    define ST_INIT()       ((void)0)
+#    define ST_RX()         ((void)0)
+#    define ST_ENQ(slot)    ((void)0)
+#    define ST_FIRST(slot)  ((void)0)
+#    define ST_PREPLY()     ((void)0)
+#endif
 
 /*
  * Selector debounce counters, one per position (0x08BD/0x02DF/0x0960).
@@ -418,6 +665,7 @@ void rf_euart0_interrupt_handler(void) __interrupt(_INT_EUART0)
             rx_buf[rx_idx++] = byte;
         }
         rx_pending = 1;
+        ST_RX();
     }
 }
 
@@ -587,7 +835,12 @@ static void rf_queue_link(uint8_t flag)
 
 static bool rf_send_status_probe(void)
 {
-    return rf_send_short(RF_CMD_STATUS, 0, 0, RF_GATE_CTRL);
+    if (!rf_send_short(RF_CMD_STATUS, 0, 0, RF_GATE_CTRL)) {
+        return false;
+    }
+    ST_PROBE();
+    probe_wait = rf_ack_timeout();
+    return true;
 }
 
 /* ------------------------------------------------------- key report frames */
@@ -607,16 +860,21 @@ static bool rf_send_status_probe(void)
 /* Pushes a report into the queue; byte 0 of the slot is the command. */
 static void rf_queue_report(uint8_t cmd, const __xdata uint8_t *data, uint8_t len)
 {
-    __xdata uint8_t *slot = q_buf[q_head];
+    __xdata uint8_t *slot;
 
     if (len > (RF_Q_SIZE - 1)) {
         return;
     }
 
     if (q_count >= RF_Q_SLOTS) {
-        q_tail = (uint8_t)((q_tail + 1u) % RF_Q_SLOTS);
+        /* Full: the newest queued report gives way to this newer state. The
+         * head -- possibly in flight -- is never touched. */
+        ST_INC(st_ow);
+        q_head = (uint8_t)((q_head + RF_Q_SLOTS - 1u) % RF_Q_SLOTS);
         q_count--;
     }
+    slot = q_buf[q_head];
+    ST_ENQ(q_head);
 
     memset(slot, 0, RF_Q_SIZE);
     slot[0] = cmd;
@@ -626,16 +884,42 @@ static void rf_queue_report(uint8_t cmd, const __xdata uint8_t *data, uint8_t le
 
     q_head = (uint8_t)((q_head + 1u) % RF_Q_SLOTS);
     q_count++;
+    ST_QDEPTH(q_count);
+}
+
+/* Drops the head report (ACKed, or out of tries). */
+static void rf_queue_pop(void)
+{
+    tx_inflight = 0;
+    tx_tries    = 0;
+    q_tail      = (uint8_t)((q_tail + 1u) % RF_Q_SLOTS);
+    q_count--;
 }
 
 /*
- * Flushes the queue. Only one frame goes out per pass: `rf_send_frame()` kicks
- * off the burst and the ISR finishes it, so `rf_can_send()` is false on the
- * next iteration.
+ * Sends the head report when nothing is in flight; handles its ACK timeout.
+ * At most one frame goes out per pass: `rf_send_frame()` starts the burst and
+ * the ISR finishes it.
  */
 static void rf_queue_flush(void)
 {
-    while (q_count != 0 && ack_wait == 0u && rf_can_send(RF_GATE_REPORT)) {
+    if (tx_inflight) {
+        if (ack_wait != 0u) {
+            return; /* still waiting for this report's ACK */
+        }
+        ST_INC(st_miss);
+        if (tx_tries >= RF_TX_TRIES) {
+            ST_INC(st_drop);
+            rf_queue_pop(); /* give up on this one */
+        } else {
+            tx_inflight = 0; /* resend the same frame below */
+            ST_INC(st_resend);
+        }
+    }
+    if (q_count == 0u || probe_wait != 0u || !rf_can_send(RF_GATE_REPORT)) {
+        return;
+    }
+    {
         const __xdata uint8_t *slot = q_buf[q_tail];
         const uint8_t          len =
             (slot[0] == RF_CMD_REPORT_L) ? RF_LEN_REPORT_L : RF_LEN_REPORT_S;
@@ -645,19 +929,15 @@ static void rf_queue_flush(void)
             tx_buf[1 + i] = slot[i];
         }
         if (!rf_send_frame(len, RF_GATE_REPORT)) {
-            return; /* keep the slot for the next pass */
+            ST_INC(st_tf);
+            return; /* try again on the next pass */
         }
-        ack_wait = RF_ACK_WAIT_TICKS; /* next report waits for this one's ACK */
-        if (slot[0] == RF_CMD_REPORT_L) {
-            if (heal_sending) {
-                heal_sending = 0; /* the heal frame itself: no new heal */
-            } else {
-                memcpy(heal_frame, slot, RF_Q_SIZE);
-                heal_valid = 1;
-                heal_due   = 0;
-                heal_ticks = RF_HEAL_TICKS;
-            }
-        }
+        ST_FIRST(q_tail);
+        ST_SENT(slot[0]);
+        quiet_ticks = 0;
+        tx_inflight = 1;
+        tx_tries++;
+        ack_wait = rf_ack_timeout();
         if (slot[0] == RF_CMD_REPORT_L && followup_arm_pending) {
             const bool et2       = ET2;
             followup_arm_pending = 0;
@@ -667,8 +947,6 @@ static void rf_queue_flush(void)
             followup_left        = RF_FOLLOWUP_COUNT;
             ET2                  = et2;
         }
-        q_tail = (uint8_t)((q_tail + 1u) % RF_Q_SLOTS);
-        q_count--;
     }
 }
 
@@ -698,16 +976,86 @@ static void rf_note_lock_key(bool lock_now)
     }
 }
 
+/*
+ * Long-frame payload, as the factory producer builds it (0x4502-0x4590):
+ *
+ *   [0]      mods
+ *   [1..5]   FIVE keys, no reserved byte in front
+ *   [6]      0
+ *   [7..26]  bitmap, usages 0..159: the sixth held key onwards
+ *
+ * The dongle's HID descriptors match: interface 0 has five key slots followed
+ * by a vendor byte, interface 1 a 160-bit bitmap. SMK's USB reports do not fit:
+ * sent as-is, 6KRO's fifth key lands in the vendor byte and is lost, its sixth
+ * turns into stray bitmap bits.
+ *
+ * A key keeps its place (array or bitmap) until released, like stock: the two
+ * are separate input devices to the host, so moving a held key between them
+ * would read as a release and a new press.
+ */
+#define RF_LONG_KEYS   5u
+#define RF_LONG_BITMAP 7u
+#define RF_LONG_PAY    (RF_LONG_BITMAP + NKRO_REPORT_BITS)
+
+static __xdata uint8_t long_pay[RF_LONG_PAY];      /* last payload queued */
+static __xdata uint8_t long_want[NKRO_REPORT_BITS]; /* keys held, not yet placed */
+
+/* Places the keys of `long_want` (consumed) and queues the frame. */
+static void rf_long_send(uint8_t mods)
+{
+    uint8_t n = 1;
+
+    long_pay[0] = mods;
+
+    /* Array keys still held stay, closing the gaps. */
+    for (uint8_t i = 1; i <= RF_LONG_KEYS; i++) {
+        const uint8_t kc   = long_pay[i];
+        const uint8_t byte = (uint8_t)(kc >> 3);
+        const uint8_t bit  = (uint8_t)(1u << (kc & 7u));
+
+        long_pay[i] = 0;
+        if (kc != 0u && byte < NKRO_REPORT_BITS && (long_want[byte] & bit)) {
+            long_want[byte] &= (uint8_t)~bit;
+            long_pay[n++] = kc;
+        }
+    }
+    long_pay[RF_LONG_KEYS + 1u] = 0;
+
+    /* Bitmap keys still held stay; new keys fill the array, then the bitmap. */
+    for (uint8_t i = 0; i < NKRO_REPORT_BITS; i++) {
+        uint8_t kept = long_pay[RF_LONG_BITMAP + i] & long_want[i];
+        uint8_t left = long_want[i] & (uint8_t)~kept;
+
+        for (uint8_t b = 0; left != 0u && n <= RF_LONG_KEYS; b++) {
+            const uint8_t bit = (uint8_t)(1u << b);
+            if (left & bit) {
+                left &= (uint8_t)~bit;
+                long_pay[n++] = (uint8_t)((uint8_t)(i << 3) | b);
+            }
+        }
+        long_pay[RF_LONG_BITMAP + i] = kept | left;
+    }
+    rf_queue_report(RF_CMD_REPORT_L, long_pay, RF_LONG_PAY);
+}
+
 void rf_send_report(__xdata report_keyboard_t *report)
 {
     rf_note_lock_key(rf_report_has_lock(report));
-    rf_queue_report(RF_CMD_REPORT_L, report->raw, KEYBOARD_REPORT_SIZE);
+    memset(long_want, 0, NKRO_REPORT_BITS);
+    for (uint8_t i = 0; i < KEYBOARD_REPORT_KEYS; i++) {
+        const uint8_t kc = report->keys[i];
+        if (kc != 0u && (uint8_t)(kc >> 3) < NKRO_REPORT_BITS) {
+            long_want[kc >> 3] |= (uint8_t)(1u << (kc & 7u));
+        }
+    }
+    rf_long_send(report->mods);
 }
 
 void rf_send_nkro(__xdata report_nkro_t *report)
 {
     rf_note_lock_key(rf_nkro_has_lock(report));
-    rf_queue_report(RF_CMD_REPORT_L, report->raw, NKRO_REPORT_SIZE);
+    memcpy(long_want, report->bits, NKRO_REPORT_BITS);
+    rf_long_send(report->mods);
 }
 
 /*
@@ -1049,13 +1397,21 @@ static void rf_rx_classify(void)
         rf_rx_dump(RF_WHY_BULK);
         return;
     }
+    if (type == RF_RX_TYPE_STATUS && rx_buf[1] == RF_CMD_STATUS) {
+        ST_PREPLY();
+        probe_wait = 0; /* the probe is answered: reports may go */
+    }
     if (type == RF_RX_TYPE_STATUS && rx_buf[1] == RF_CMD_STATUS && rx_buf[2] == 0) {
         rf_status_apply();
         rf_rx_dump(RF_WHY_OK02);
         return;
     }
     if (type == RF_RX_TYPE_STATUS && (rx_buf[1] == RF_CMD_REPORT_L || rx_buf[1] == RF_CMD_REPORT_S)) {
-        ack_wait = 0; /* report ACK: the next report may go */
+        ST_ACK();
+        if (tx_inflight && q_count != 0u) {
+            ack_wait = 0;
+            rf_queue_pop(); /* delivered: the next report may go */
+        }
     }
     rf_rx_dump(RF_WHY_ANN);
 }
@@ -1225,16 +1581,15 @@ static void rf_probe_reset(void)
     followup_ticks       = 0;
     followup_due         = 0;
     ack_wait             = 0;
-    heal_ticks           = 0;
-    heal_due             = 0;
+    probe_wait           = 0;
     ET2                  = et2;
     followup_left        = 0;
     followup_arm_pending = 0;
     lock_key_down        = 0;
     probe_misses         = 0;
     probe_answered       = 0;
-    heal_valid           = 0; /* never replay a report to another host */
-    heal_sending         = 0;
+    tx_inflight          = 0; /* a new link: the head is sent afresh */
+    tx_tries             = 0;
 }
 
 static void rf_enter_24g(void)
@@ -1356,6 +1711,7 @@ static void rf_sample_selector(void)
 
 void rf_init(void)
 {
+    ST_INIT();
     link_state      = RF_LINK_WIRED;
     bt_slot         = RF_SLOT_BT1;
     name_stage        = 0;
@@ -1409,6 +1765,10 @@ void rf_init(void)
 
 void rf_tick(void)
 {
+    if (quiet_ticks != 0xFFu) {
+        quiet_ticks++;
+    }
+    ST_TICK();
     if (++probe_ticks >= RF_PROBE_TICKS) {
         probe_ticks = 0;
         probe_due   = 1;
@@ -1416,8 +1776,8 @@ void rf_tick(void)
     if (ack_wait != 0u) {
         ack_wait--;
     }
-    if (heal_ticks != 0u && --heal_ticks == 0u) {
-        heal_due = 1;
+    if (probe_wait != 0u) {
+        probe_wait--;
     }
     if (followup_ticks != 0u) {
         if (--followup_ticks == 0u) {
@@ -1433,11 +1793,20 @@ void rf_tick(void)
  */
 static void rf_probe_task(void)
 {
+    if (tx_inflight || probe_wait != 0u) {
+        return; /* one exchange at a time: wait for the ACK or the reply */
+    }
+    if (probe_due && quiet_ticks < RF_PROBE_QUIET && probe_skips < RF_PROBE_MAX_SKIPS) {
+        probe_due = 0; /* reports are flowing: skip this period */
+        probe_skips++;
+        ST_INC(st_pskip);
+    }
     if (probe_due) {
         if (!rf_send_status_probe()) {
             return; /* retry on next pass once tx_busy clears */
         }
         probe_due    = 0;
+        probe_skips  = 0;
         followup_due = 0;
 
         if (probe_answered) {
@@ -1524,7 +1893,10 @@ static void rf_diag_trace(void)
         /* The receive counters have served their purpose -- they proved that
          * the module talks. Watching them now would flood the console and
          * prevent replaying captured frames, which is what matters. */
+        /* Nor the busy line: it toggles on every frame, and printing this
+         * line twice per frame stalled the main loop for milliseconds. */
         if (i != RF_DIAG_QCOUNT && i != RF_DIAG_RXTOT && i != RF_DIAG_RXLAST &&
+            i != RF_DIAG_TXBUSY && i != RF_DIAG_P47 &&
             i != RF_DIAG_RXIDX && diag_prev[i] != rf_diag_state[i]) {
             changed = true;
             break;
@@ -1662,11 +2034,6 @@ void rf_task(void)
                 name_stage++;
             }
         }
-        if (heal_due && q_count == 0u && heal_valid) { /* see "Report pacing" */
-            heal_due     = 0;
-            heal_sending = 1;
-            rf_queue_report(heal_frame[0], &heal_frame[1], (uint8_t)(RF_Q_SIZE - 1u));
-        }
         rf_queue_flush();
         rf_probe_task();
     }
@@ -1742,6 +2109,7 @@ void rf_task(void)
 #endif
 
     rf_diag_trace();
+    ST_TASK();
     rf_cap_replay();
 }
 

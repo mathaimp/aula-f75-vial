@@ -26,8 +26,8 @@ a Vial layer and a QMK-style key engine on top. All the groundwork is theirs —
   Grave Escape, Space Cadet, combo on/off, the RGB / RM lighting keys.
 - **Lighting from Vial**: every Aula effect (single colour and rainbow), speed, brightness, colour.
 - **Keep your setup across flashes** (`*_flash_keep`), or flash clean (`*_flash`).
-- **Wireless fixes**: 2.4 GHz / Bluetooth reports wait for the radio module's ACK and a lost frame is
-  healed — no dropped taps, no stuck auto-repeating keys.
+- **Wireless fixes**: 2.4 GHz / Bluetooth reports use the stock frame layout and are resent until the
+  radio module ACKs them — no dropped keys, even with several held.
 - **Battery at a glance**: hold **Fn+B** and the number row (1–0) shows the charge as a bar (green
   above 50 %, orange to 50 %, red to 20 %); let go and it disappears.
 - **Mode-switch feedback**: flipping the switch sweeps a colour across the board: red for wired,
