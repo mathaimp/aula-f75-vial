@@ -255,6 +255,17 @@ bool action_hal_combo(uint8_t index, __xdata uint16_t *entry)
     if (index >= VIAL_COMBO_ENTRIES) {
         return false;
     }
+    {
+        /* Runs for every combo on every key press: skip unused ones early. */
+        const __xdata uint8_t *p   = entry_ptr(VIAL_COMBO_OFFSET, index);
+        uint8_t                any = 0;
+        for (uint8_t b = COMBO_INPUTS * 2u; b != 0u; b--) {
+            any |= *p++;
+        }
+        if (!any) {
+            return false;
+        }
+    }
     entry_read(VIAL_COMBO_OFFSET, index, entry);
     return true;
 }
@@ -263,6 +274,11 @@ bool action_hal_key_override(uint8_t index, __xdata uint16_t *entry)
 {
     if (index >= VIAL_KEY_OVERRIDE_ENTRIES) {
         return false;
+    }
+    /* Same: of a disabled override the engine only looks at the options. */
+    if (!(entry_ptr(VIAL_KO_OFFSET, index)[9] & KO_OPT_ENABLED)) {
+        entry[KO_SUPPRESS] = 0;
+        return true;
     }
     entry_read(VIAL_KO_OFFSET, index, entry);
     return true;
