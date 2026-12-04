@@ -32,10 +32,11 @@ jobs:
         -Dvia=enabled -Dvial=enabled --buildtype=release
         -Dautotype=false -Drf_diag=false
 
-    - name: Configure full build (auto-type and radio diagnostics on)
+    - name: Configure full build (auto-type on)
       run: >
         nix develop --command meson setup build-vial-full
         -Dvia=enabled -Dvial=enabled --buildtype=release
+        -Drf_diag=false
 
     - name: Tests
       run: nix develop --command meson test -C build-vial --print-errorlogs
@@ -80,10 +81,8 @@ jobs:
         Two images, pick one:
 
         - `aula-f75-vial-<version>.hex` is the **recommended** build. It leaves out the Fn+Space
-          auto-type (anti-idle) mode and the Fn+R radio diagnostics, which keeps about 1.3 KB of
-          code space free.
-        - `aula-f75-vial-<version>-full.hex` has both of those extras on. It fits, with very
-          little headroom.
+          auto-type (anti-idle) mode.
+        - `aula-f75-vial-<version>-full.hex` has auto-type on.
         - `SHA256SUMS` lets you check the downloads.
         EOF
         gh release create "${GITHUB_REF_NAME}" dist/* \

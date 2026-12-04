@@ -131,8 +131,7 @@ that bootloader can be reached, the keyboard can always be flashed again, includ
 
 2. **Download the firmware** from the [latest release](https://github.com/mathaimp/aula-f75-vial/releases/latest):
    `aula-f75-vial-<version>.hex` (recommended) and `SHA256SUMS`. The `-full.hex` image also has the
-   Fn+Space auto-type mode and Fn+R radio diagnostics, with much less code space to spare. Check the
-   download against `SHA256SUMS` (`sha256sum`, `shasum -a 256` or `certutil -hashfile <file> SHA256`).
+   Fn+Space auto-type mode. Check the download against `SHA256SUMS` (`sha256sum`, `shasum -a 256` or `certutil -hashfile <file> SHA256`).
 
 3. **Flash.** Cable in, mode switch on wired, then (use the file name you downloaded; on Linux add
    `sudo` unless you set up the [udev rule](#linux-permissions)):
@@ -168,7 +167,7 @@ that bootloader can be reached, the keyboard can always be flashed again, includ
 2. **Back up the stock firmware** — see [Backup](#backup-going-back-to-stock-recovery).
 
 3. **Build.** `autotype` (Fn+Space anti-idle mode) and `rf_diag` (Fn+R radio diagnostics) are
-   optional extras; leaving them out frees code space.
+   optional extras; there is only room for one of them.
 
    ```sh
    meson setup build-vial -Dvia=enabled -Dvial=enabled --buildtype=release \

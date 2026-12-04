@@ -102,6 +102,6 @@ option(
 option(
     'rf_diag',
     type : 'boolean',
-    value : true,
-    description : 'AULA F75: the radio diagnostic overlay on RF_DIAG (Fn+R). false: RF_DIAG does nothing, code freed. Debug builds keep the state for the console.',
+    value : false,
+    description : 'AULA F75: the radio diagnostic overlay on RF_DIAG (Fn+R). false: RF_DIAG does nothing, code freed. With Vial it does not fit next to autotype. Debug builds keep the state for the console.',
 )
