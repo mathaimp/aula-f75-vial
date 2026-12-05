@@ -1,6 +1,7 @@
 #include "aula_encoder.h"
 #include "sh68f90.h"
 #include "action.h"
+#include "sleep.h"
 #include <stdint.h>
 #include <stdbool.h>
 
@@ -94,6 +95,7 @@ void aula_encoder_task(void)
     ET2 = 1;
 
     if (pending != 0) {
+        sleep_note_activity();
         enc_cw = (pending > 0);
         action_event(ACTION_ENC_ROW, enc_cw ? 1u : 0u, true);
         enc_hold = ENC_HOLD;
