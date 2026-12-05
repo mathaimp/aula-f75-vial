@@ -259,6 +259,10 @@
   },
   "layouts": {
     "labels": [
+      ["Lights off when idle (wireless)", "Never", "After 30 seconds", "After 1 minute", "After 5 minutes"],
+      ["Connection flashes", "On", "Off"],
+      ["Caps Lock light", "On", "Off"],
+      ["Battery light", "On", "Off"],
       ["Sleep when idle (wireless)", "After 2 minutes", "After 10 minutes", "After 30 minutes", "Never"],
       ["Turning the knob wakes the keyboard", "Yes", "No"]
     ],

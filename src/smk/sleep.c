@@ -61,16 +61,24 @@ void sleep_note_frame(bool frame_completed)
         return;
     }
 
-    if (sleep_periods == 0 || sleep_requested) {
+    if (sleep_requested) {
         return;
     }
 
     if (++inactivity >= SLEEP_PERIOD) {
         inactivity = 0;
-        if (++idle_periods >= sleep_periods) {
+        if (idle_periods != 0xFF) {
+            idle_periods++;
+        }
+        if (sleep_periods != 0 && idle_periods >= sleep_periods) {
             sleep_requested = 1;
         }
     }
+}
+
+uint8_t sleep_idle_periods(void)
+{
+    return idle_periods;
 }
 
 void sleep_note_activity(void)

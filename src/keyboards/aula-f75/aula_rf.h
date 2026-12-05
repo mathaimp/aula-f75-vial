@@ -92,6 +92,9 @@ void rf_sleep_wake(void);
 /* Whether turning the knob wakes the keyboard on wireless (saved setting). */
 bool rf_knob_wake(void);
 
+/* Whether the lights are off because nothing was pressed for a while (wireless). */
+bool rf_lights_idle(void);
+
 /*
  * ---------------------------------------------------------------- DIAGNOSTIC
  *

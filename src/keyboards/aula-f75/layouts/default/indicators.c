@@ -1024,6 +1024,16 @@ static __xdata uint8_t prev_link_fx = 0xFF;
 static __xdata uint8_t flourish_step; /* 0 = idle, 1..30 = mode-switch wipe */
 #endif
 
+static bool effect_lit(void)
+{
+#ifdef RF_EUART0
+    if (rf_lights_idle()) {
+        return false;
+    }
+#endif
+    return user_settings.led_effect < AULA_FX_OFF;
+}
+
 static void led_regen_one(void)
 {
     const uint8_t gain = led_brightness_gain[user_settings.led_brightness];
@@ -1124,7 +1134,7 @@ static void led_regen_one(void)
     }
 #endif
 
-    if (user_settings.led_effect >= AULA_FX_OFF) {
+    if (!effect_lit()) {
         /*
          * Effect off. This case was unreachable before overlays were added:
          * `indicators_update_step()` skipped rendering altogether when the
@@ -1458,7 +1468,7 @@ void indicators_render(void)
         }
         prev_link_fx = keyboard_state.rf_link;
     }
-    const bool active = caps_on || aula_status_lit() || confirm_step != 0 || bat_show_sweeps || flourish_step != 0 || (rf_bt_pair_slot != 0 && user_settings.battery_indicator_on != 0) || user_settings.led_effect < AULA_FX_OFF
+    const bool active = caps_on || aula_status_lit() || confirm_step != 0 || bat_show_sweeps || flourish_step != 0 || (rf_bt_pair_slot != 0 && user_settings.battery_indicator_on != 0) || effect_lit()
 #        ifndef NO_AUTOTYPE
                         || aula_macro_active()
 #        endif
@@ -1470,7 +1480,7 @@ void indicators_render(void)
 #        endif
         ;
 #    else
-    const bool active = caps_on || aula_status_lit() || confirm_step != 0 || user_settings.led_effect < AULA_FX_OFF
+    const bool active = caps_on || aula_status_lit() || confirm_step != 0 || effect_lit()
 #        ifndef NO_AUTOTYPE
                         || aula_macro_active()
 #        endif
@@ -1522,7 +1532,7 @@ bool indicators_update_step(keyboard_state_t *keyboard, uint8_t current_step)
         }
         prev_link_fx = keyboard->rf_link;
     }
-    if (caps_on || aula_status_lit() || confirm_step != 0 || bat_show_sweeps || flourish_step != 0 || (rf_bt_pair_slot != 0 && user_settings.battery_indicator_on != 0) || user_settings.led_effect < AULA_FX_OFF
+    if (caps_on || aula_status_lit() || confirm_step != 0 || bat_show_sweeps || flourish_step != 0 || (rf_bt_pair_slot != 0 && user_settings.battery_indicator_on != 0) || effect_lit()
 #        ifndef NO_AUTOTYPE
         || aula_macro_active()
 #        endif
@@ -1534,7 +1544,7 @@ bool indicators_update_step(keyboard_state_t *keyboard, uint8_t current_step)
 #        endif
     ) {
 #    else
-    if (caps_on || aula_status_lit() || confirm_step != 0 || user_settings.led_effect < AULA_FX_OFF
+    if (caps_on || aula_status_lit() || confirm_step != 0 || effect_lit()
 #        ifndef NO_AUTOTYPE
         || aula_macro_active()
 #        endif

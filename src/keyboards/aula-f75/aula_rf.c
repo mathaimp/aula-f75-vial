@@ -236,15 +236,16 @@ static __bit settings_restored;
  * does not tell us, and without this it fell back to 1 on every boot. The alias
  * name is there so nobody reads `rf_link` expecting to find a link mode in it.
  *
- * Its top three bits are the wireless sleep options of Vial's Layout tab
- * (`labels` in vial.json): bits 7-6 index `sleep_times`, bit 5 = turning the
- * knob does not wake. 0 is the default, so older saved settings keep it.
+ * The other bits are options of Vial's Layout tab (`labels` in vial.json): bits
+ * 7-6 index `sleep_times`, bit 5 = turning the knob does not wake, bits 4-3
+ * index `lights_times`. 0 is the default, so older saved settings keep it.
  */
 #define AULA_SETTINGS_BT_SLOT user_settings.rf_link
-#define SLEEP_OPTIONS_MASK    0xE0u
+#define SLEEP_OPTIONS_MASK    0xF8u
 #define SLEEP_KNOB_OFF        0x20u
 
-static const __code uint8_t sleep_times[4] = {5, 22, 67, 0}; /* 2, 10, 30 min, never */
+static const __code uint8_t lights_times[4] = {0xFF, 1, 2, 11}; /* never (unused), 30 s, 1, 5 min */
+static const __code uint8_t sleep_times[4]  = {5, 22, 67, 0};   /* 2, 10, 30 min, never */
 
 /*
  * Presence probe, transcribed from `fcn.00003901`: command 0x06 goes out every
@@ -2199,16 +2200,36 @@ void rf_sleep_prepare(void)
     SCON = 0;
 }
 
+/*
+ * Order of `labels` in vial.json, last one lowest: knob (1 bit), sleep time (2),
+ * then the charging, Caps Lock and status indicators (1 each, set = off) and the
+ * lights' idle time (2).
+ */
 uint8_t kb_layout_options(void)
 {
-    return AULA_SETTINGS_BT_SLOT >> 5;
+    uint8_t options = AULA_SETTINGS_BT_SLOT >> 5;
+
+    if (!user_settings.ul_speed) options |= 0x08u;
+    if (!user_settings.led_color) options |= 0x10u;
+    if (!user_settings.battery_indicator_on) options |= 0x20u;
+    return options | (uint8_t)((AULA_SETTINGS_BT_SLOT & 0x18u) << 3);
 }
 
 void kb_set_layout_options(uint8_t options)
 {
-    AULA_SETTINGS_BT_SLOT = (AULA_SETTINGS_BT_SLOT & (uint8_t)~SLEEP_OPTIONS_MASK) | (uint8_t)(options << 5);
+    AULA_SETTINGS_BT_SLOT = (AULA_SETTINGS_BT_SLOT & (uint8_t)~SLEEP_OPTIONS_MASK) | (uint8_t)(options << 5) | ((options >> 3) & 0x18u);
+
+    user_settings.ul_speed             = (options & 0x08u) ? 0u : 1u;
+    user_settings.led_color            = (options & 0x10u) ? 0u : 1u;
+    user_settings.battery_indicator_on = (options & 0x20u) ? 0u : 1u;
     sleep_set_periods(sleep_times[AULA_SETTINGS_BT_SLOT >> 6]);
     settings_mark_dirty();
+}
+
+bool rf_lights_idle(void)
+{
+    const uint8_t t = (AULA_SETTINGS_BT_SLOT >> 3) & 3u;
+    return t != 0u && sleep_idle_periods() >= lights_times[t];
 }
 
 bool rf_knob_wake(void)
