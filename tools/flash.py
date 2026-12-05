@@ -278,7 +278,7 @@ def main():
     ap.add_argument('--keep', action='store_true',
                     help='keep keymap, macros and settings across the flash')
     ap.add_argument('--full', action='store_true',
-                    help='the -full image (auto-type and radio diagnostics on)')
+                    help='the -full image (auto-type on)')
     ap.add_argument('--version', metavar='TAG', help='a release tag such as v0.1.0 (default: latest)')
     ap.add_argument('--hex', metavar='FILE', help='flash this local .hex instead of a release')
     ap.add_argument('--sinowisp', metavar='PATH', help='use this sinowisp instead of downloading one')
