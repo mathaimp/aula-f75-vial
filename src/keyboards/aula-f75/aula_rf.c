@@ -2174,6 +2174,7 @@ void rf_set_bt_slot(uint8_t slot)
 
     if (link_state == RF_LINK_BT) {
         link_connected = 0;
+        rf_probe_reset();
         rf_queue_link(RF_LINK_SELECT);
     }
 }
