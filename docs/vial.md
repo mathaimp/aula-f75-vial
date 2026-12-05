@@ -190,6 +190,6 @@ What to do about them, with sizes and options: [vial-roadmap.md](vial-roadmap.md
 
 ## Budget (AULA F75, Vial build)
 
-With `-Dautotype=false -Drf_diag=false`: code 57,172 / 58,368 B, XRAM 3,816 / 4,096 B. With
-`autotype` on (the default): code 58,200 B. Both on do not fit. `autotype` is the Fn+Space anti-idle
+With `-Dautotype=false -Drf_diag=false`: code 57,245 / 58,368 B, XRAM 3,816 / 4,096 B. With
+`autotype` on (the default): code 58,273 B. Both on do not fit. `autotype` is the Fn+Space anti-idle
 mode, `rf_diag` the Fn+R radio diagnostic overlay; turned off, their keys do nothing.

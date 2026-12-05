@@ -360,15 +360,18 @@ static __xdata uint8_t q_count;
  *    duplicate is harmless and the next report carries the state anyway);
  *  - a status probe waits while a report is in flight, and a report waits
  *    while a probe awaits its 02 06 reply (probe_wait);
- *  - the old "heal" frame (the last report resent 30 ms later) is gone: it was
- *    up to 40% of all frames, each one delaying the next real report.
+ *  - in case an ACKed report still got lost on the way to the PC, the last one
+ *    is repeated once, after 20 ms without any report. (The old "heal" frame
+ *    did that too, but could get in the way of the next real report.)
  */
 #define RF_ACK_TIMEOUT_24G 25u               /* 25 * 400 us = 10 ms */
 #define RF_ACK_TIMEOUT_BT  50u               /* 50 * 400 us = 20 ms */
+#define RF_REPEAT_TICKS    50u               /* 50 * 400 us = 20 ms */
 #define RF_TX_TRIES        3u                /* sends per report, first one included */
 static volatile __xdata uint8_t ack_wait;    /* ticks left for the head's ACK */
 static volatile __xdata uint8_t probe_wait;  /* ticks left for a probe's 02 06 */
 static __bit                    tx_inflight; /* the head report is awaiting its ACK */
+static __bit                    repeat_due;  /* the last report has not been repeated yet */
 static __xdata uint8_t          tx_tries;    /* sends of the head report so far */
 
 static uint8_t rf_ack_timeout(void)
@@ -898,6 +901,7 @@ static void rf_queue_report(uint8_t cmd, const __xdata uint8_t *data, uint8_t le
 
     q_head = (uint8_t)((q_head + 1u) % RF_Q_SLOTS);
     q_count++;
+    repeat_due = 1;
     ST_QDEPTH(q_count);
 }
 
@@ -1616,6 +1620,7 @@ static void rf_probe_reset(void)
     probe_misses         = 0;
     probe_answered       = 0;
     tx_inflight          = 0; /* a new link: the head is sent afresh */
+    repeat_due           = 0; /* never repeat a report to another host */
     tx_tries             = 0;
 }
 
@@ -2052,6 +2057,12 @@ void rf_task(void)
             if (rf_send_name(name_stage, (name_stage == 0) ? rf_name_bt3 : rf_name_bt5)) {
                 name_stage++;
             }
+        }
+        if (repeat_due && q_count == 0u && quiet_ticks >= RF_REPEAT_TICKS) {
+            /* Queue empty: the last report is still in the slot before the tail. */
+            repeat_due = 0;
+            q_tail     = (uint8_t)((q_tail + RF_Q_SLOTS - 1u) % RF_Q_SLOTS);
+            q_count    = 1;
         }
         rf_queue_flush();
         rf_probe_task();

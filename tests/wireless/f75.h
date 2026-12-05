@@ -31,12 +31,15 @@ typedef struct {
     uint8_t payload[PAYLOAD];
 } report_t;
 
-/* Keyboard reports the module has received, oldest first. */
+/* Keyboard reports that reached the PC, oldest first. One that repeats the last
+ * changes nothing there and is left out. */
 extern report_t f75_reports[];
 extern int      f75_report_count;
 void            f75_reports_clear(void);
 
 extern int      f75_ignore_reports; /* the next N reports get no ACK and are not delivered */
+extern int      f75_frames;         /* report frames sent, repeats included */
+extern int      f75_lose_reports;   /* the next N reports get their ACK but are not delivered */
 extern uint32_t f75_ack_us;         /* time from a report to its ACK */
 extern int      f75_overlaps;       /* frames sent while the module still owed a reply */
 extern int      f75_bad_frames;     /* wrong header, length or checksum */

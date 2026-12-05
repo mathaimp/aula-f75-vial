@@ -34,7 +34,7 @@ static uint8_t  tx_frame[64], reply[16];
 static int      tx_len, reply_len, reply_pos;
 
 report_t f75_reports[MAX_REPORTS];
-int      f75_report_count, f75_ignore_reports, f75_overlaps, f75_bad_frames;
+int      f75_report_count, f75_ignore_reports, f75_lose_reports, f75_frames, f75_overlaps, f75_bad_frames;
 uint32_t f75_ack_us;
 
 /* -------------------------------------------------------------------- board */
@@ -123,6 +123,8 @@ static void send_reply(const uint8_t *data, int len, uint32_t after_us)
     rx_at      = now + US(after_us) + BYTE_TIME;
 }
 
+static uint8_t pc_has[PAYLOAD]; /* the last report delivered */
+
 static void module_receive(void)
 {
     if (tx_len < 2 || tx_len < frame_length(tx_frame[1])) {
@@ -136,10 +138,14 @@ static void module_receive(void)
     if (tx_frame[0] != 0x01 || sum != tx_frame[tx_len - 1]) {
         f75_bad_frames++;
     } else if (cmd == 0x02 || cmd == 0x03) {
+        f75_frames++;
         if (f75_ignore_reports > 0) {
             f75_ignore_reports--;
         } else {
-            if (cmd == 0x02 && f75_report_count < MAX_REPORTS) {
+            if (f75_lose_reports > 0) {
+                f75_lose_reports--;
+            } else if (cmd == 0x02 && memcmp(pc_has, &tx_frame[2], PAYLOAD) && f75_report_count < MAX_REPORTS) {
+                memcpy(pc_has, &tx_frame[2], PAYLOAD);
                 report_t *r = &f75_reports[f75_report_count++];
                 r->ms       = (double)frame_at / US(1000);
                 memcpy(r->payload, &tx_frame[2], PAYLOAD);
@@ -517,6 +523,8 @@ void f75_boot(const char *hex_path, int boot_mode)
     tx_done_at = pwm_at = NEVER;
     f75_ack_us          = 1000;
     f75_ignore_reports  = 0;
+    f75_lose_reports    = 0;
+    memset(pc_has, 0, sizeof pc_has);
     f75_run_ms(2000);
     f75_overlaps = f75_bad_frames = 0;
     f75_reports_clear();
@@ -549,7 +557,7 @@ void f75_key(uint8_t row, uint8_t col, bool down)
 
 void f75_reports_clear(void)
 {
-    f75_report_count = 0;
+    f75_report_count = f75_frames = 0;
 }
 
 int f75_decode(const report_t *r, uint8_t keys[256])

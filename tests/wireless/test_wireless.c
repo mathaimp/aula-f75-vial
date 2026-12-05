@@ -134,6 +134,21 @@ static void lost_reports_are_sent_again(void)
     CHECK(f75_report_count == 2 && f75_decode(last_report(), down) == 0, "Left is stuck");
 }
 
+/* Confirmed by the module but lost on the way to the PC: repeated once idle. */
+static void confirmed_but_lost_reports_are_repeated(void)
+{
+    uint8_t down[256];
+    f75_lose_reports = 1;
+    press(LEFT);
+    f75_run_ms(60);
+    CHECK(f75_report_count == 1 && f75_decode(last_report(), down) == 1, "Left is missing");
+
+    f75_lose_reports = 1;
+    release(LEFT);
+    f75_run_ms(60);
+    CHECK(f75_report_count == 2 && f75_decode(last_report(), down) == 0, "Left is stuck");
+}
+
 /* A status probe sent before a report's ACK made the module lose the report. */
 static void one_exchange_at_a_time(void)
 {
@@ -145,6 +160,18 @@ static void one_exchange_at_a_time(void)
     CHECK(f75_report_count > 300, "only %d reports", f75_report_count);
     CHECK(f75_overlaps == 0, "%d frames sent before the module had answered", f75_overlaps);
     CHECK(f75_bad_frames == 0, "%d malformed frames", f75_bad_frames);
+}
+
+/* Repeats are for idle moments: while typing they would hold up the next key. */
+static void no_repeats_while_typing(void)
+{
+    f75_ack_us = 1500;
+    for (int i = 0; i < 200; i++) {
+        (i & 1) ? release(i / 2 % KEYS) : press(i / 2 % KEYS);
+        f75_run_us(10000 + (uint32_t)(i * 37 % 400));
+    }
+    CHECK(f75_report_count >= 199, "only %d reports", f75_report_count);
+    CHECK(f75_frames == f75_report_count, "%d frames for %d reports", f75_frames, f75_report_count);
 }
 
 /* ------------------------------------------------------------ key scanning */
@@ -220,6 +247,9 @@ int main(int argc, char **argv)
         {"quick presses keep their order", quick_presses_keep_their_order, RF_24G},
         {"lost reports are sent again (2.4 GHz)", lost_reports_are_sent_again, RF_24G},
         {"lost reports are sent again (Bluetooth)", lost_reports_are_sent_again, BLUETOOTH},
+        {"confirmed but lost reports are repeated (2.4 GHz)", confirmed_but_lost_reports_are_repeated, RF_24G},
+        {"confirmed but lost reports are repeated (Bluetooth)", confirmed_but_lost_reports_are_repeated, BLUETOOTH},
+        {"no repeats while typing", no_repeats_while_typing, RF_24G},
         {"one exchange at a time", one_exchange_at_a_time, RF_24G},
         {"a quick tap is not missed", a_quick_tap_is_not_missed, RF_24G},
         {"bounce is one press and one release", bounce_is_one_press_and_one_release, RF_24G},
