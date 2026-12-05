@@ -772,7 +772,11 @@ static void usb_ep0_out_irq(void)
 
         switch (ep0_out_target) {
             case EP0_OUT_LED:
+#ifdef VIA_ENABLE
                 keyboard_set_led_state(ep0_out_len == 2 ? EP0_OUT_BUF[1] : EP0_OUT_BUF[0]);
+#else
+                keyboard_set_led_state(EP0_OUT_BUF[0]);
+#endif
                 break;
 
 #ifdef ISP_ENABLE
@@ -1343,7 +1347,11 @@ static void usb_hid_set_report_handler(struct usb_req_setup *req)
 
     (void)report_id;
 
+#ifdef VIA_ENABLE
     if (report_type == REPORT_TYPE_OUTPUT && (req->wLength == 1 || req->wLength == 2)) {
+#else
+    if (report_type == REPORT_TYPE_OUTPUT && iface == 0 && req->wLength == 1) {
+#endif
         ep0_receive(EP0_OUT_LED, req->wLength);
         return;
     }
