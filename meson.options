@@ -96,12 +96,12 @@ option(
 option(
     'autotype',
     type : 'boolean',
-    value : true,
-    description : 'AULA F75: the auto-type ("anti-idle") mode on MACRO_TG (Fn+Space). false: MACRO_TG does nothing, ~1 KB of code freed.',
+    value : false,
+    description : 'AULA F75: the auto-type ("anti-idle") mode on MACRO_TG (Fn+Space). false: MACRO_TG does nothing, ~1 KB of code freed. Does not fit in a Vial build.',
 )
 option(
     'rf_diag',
     type : 'boolean',
     value : false,
-    description : 'AULA F75: the radio diagnostic overlay on RF_DIAG (Fn+R). false: RF_DIAG does nothing, code freed. With Vial it does not fit next to autotype. Debug builds keep the state for the console.',
+    description : 'AULA F75: the radio diagnostic overlay on RF_DIAG (Fn+R). false: RF_DIAG does nothing, code freed. Debug builds keep the state for the console.',
 )

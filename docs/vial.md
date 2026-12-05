@@ -16,8 +16,7 @@ browser only; override it with `-Dusb_serial=...` if you must, but then the desk
 
 ```sh
 nix develop
-meson setup build-vial -Dvia=enabled -Dvial=enabled --buildtype=release \
-      -Dautotype=false -Drf_diag=false   # optional: frees ~1.35 KB, see below
+meson setup build-vial -Dvia=enabled -Dvial=enabled --buildtype=release
 meson compile -C build-vial aula-f75_default_smk.hex
 meson test -C build-vial action               # key engine unit tests (host gcc)
 ```
@@ -128,9 +127,10 @@ Vial cannot show it, and the VIA app does not talk to a Vial board. Its indicato
 instead, in Vial's User tab: `IND_STATUS` (Esc/F1 status LED), `IND_CAPS` (Caps Lock LED),
 `IND_CHARGE` (charging / low battery); scroll direction is `DIR_TOG`.
 
-The Layout tab holds the wireless sleep settings: the idle time before sleeping (2, 10, 30 minutes or
-never) and whether turning the knob wakes the keyboard. They are VIA layout options (`labels` in
-`vial.json`), the only settings of its own a board can add to Vial.
+The Layout tab holds the keyboard's own settings: turning the lights off when idle, the connection, Caps
+Lock and battery lights, the idle time before sleeping, and whether turning the knob wakes the
+keyboard. They are VIA layout options (`labels` in `vial.json`), the only settings of its own a board
+can add to Vial.
 
 ### OpenRGB
 
@@ -190,6 +190,5 @@ What to do about them, with sizes and options: [vial-roadmap.md](vial-roadmap.md
 
 ## Budget (AULA F75, Vial build)
 
-With `-Dautotype=false -Drf_diag=false`: code 57,245 / 58,368 B, XRAM 3,816 / 4,096 B. With
-`autotype` on (the default): code 58,273 B. Both on do not fit. `autotype` is the Fn+Space anti-idle
-mode, `rf_diag` the Fn+R radio diagnostic overlay; turned off, their keys do nothing.
+Code 57,509 / 58,368 B, XRAM 3,816 / 4,096 B. `-Drf_diag=true` adds the Fn+R radio diagnostic overlay.
+`-Dautotype=true`, the Fn+Space anti-idle mode, no longer fits. While they are off, their keys do nothing.

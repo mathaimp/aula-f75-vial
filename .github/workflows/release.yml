@@ -26,25 +26,17 @@ jobs:
       with:
         name: smk   # pull-only: no auth token, so nothing is pushed to the cache
 
-    - name: Configure lean build (auto-type and radio diagnostics off)
+    - name: Configure
       run: >
         nix develop --command meson setup build-vial
         -Dvia=enabled -Dvial=enabled --buildtype=release
         -Dautotype=false -Drf_diag=false
 
-    - name: Configure full build (auto-type on)
-      run: >
-        nix develop --command meson setup build-vial-full
-        -Dvia=enabled -Dvial=enabled --buildtype=release
-        -Drf_diag=false
-
     - name: Tests
       run: nix develop --command meson test -C build-vial --print-errorlogs
 
-    - name: Build firmware (both variants)
-      run: |
-        nix develop --command meson compile -C build-vial aula-f75_default_smk.hex
-        nix develop --command meson compile -C build-vial-full aula-f75_default_smk.hex
+    - name: Build firmware
+      run: nix develop --command meson compile -C build-vial aula-f75_default_smk.hex
 
     - name: Package
       id: pkg
@@ -56,7 +48,6 @@ jobs:
         fi
         mkdir dist
         cp build-vial/aula-f75_default_smk.hex "dist/aula-f75-vial-${version}.hex"
-        cp build-vial-full/aula-f75_default_smk.hex "dist/aula-f75-vial-${version}-full.hex"
         (cd dist && sha256sum ./*.hex > SHA256SUMS)
         cat dist/SHA256SUMS
         echo "version=${version}" >> "$GITHUB_OUTPUT"
@@ -78,12 +69,7 @@ jobs:
         Flashing replaces the keyboard's firmware: back up the stock firmware first, and keep
         the backup. Tested only on the author's own board.
 
-        Two images, pick one:
-
-        - `aula-f75-vial-<version>.hex` is the **recommended** build. It leaves out the Fn+Space
-          auto-type (anti-idle) mode.
-        - `aula-f75-vial-<version>-full.hex` has auto-type on.
-        - `SHA256SUMS` lets you check the downloads.
+        Flash `aula-f75-vial-<version>.hex`; `SHA256SUMS` lets you check the download.
         EOF
         gh release create "${GITHUB_REF_NAME}" dist/* \
           --title "${GITHUB_REF_NAME}" \

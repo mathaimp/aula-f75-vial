@@ -82,8 +82,8 @@ python3 flash.py --dry-run       # download and check everything, touch no keybo
 > firmware and the cable in. It saves the stock firmware to `./f75_backup/` (with checksums): copy
 > that folder somewhere safe, because it is your only way back to stock.
 
-On Linux add `sudo` unless you installed the [udev rule](#linux-permissions). Use `--full` for the
-image with auto-type and radio diagnostics. Windows: `py flash.py ...`. It has been tested on Linux
+On Linux add `sudo` unless you installed the [udev rule](#linux-permissions).
+Windows: `py flash.py ...`. It has been tested on Linux
 only (up to the flashing step; run it with `--dry-run` first).
 
 Then open Vial ([desktop](https://get.vial.today/) or [vial.rocks](https://vial.rocks) in a
@@ -130,8 +130,8 @@ that bootloader can be reached, the keyboard can always be flashed again, includ
 1. **Back up the stock firmware** (above). Do this first; it is your way back.
 
 2. **Download the firmware** from the [latest release](https://github.com/mathaimp/aula-f75-vial/releases/latest):
-   `aula-f75-vial-<version>.hex` (recommended) and `SHA256SUMS`. The `-full.hex` image also has the
-   Fn+Space auto-type mode. Check the download against `SHA256SUMS` (`sha256sum`, `shasum -a 256` or `certutil -hashfile <file> SHA256`).
+   `aula-f75-vial-<version>.hex` and `SHA256SUMS`. Check the download against `SHA256SUMS`
+   (`sha256sum`, `shasum -a 256` or `certutil -hashfile <file> SHA256`).
 
 3. **Flash.** Cable in, mode switch on wired, then (use the file name you downloaded; on Linux add
    `sudo` unless you set up the [udev rule](#linux-permissions)):
@@ -166,12 +166,10 @@ that bootloader can be reached, the keyboard can always be flashed again, includ
 
 2. **Back up the stock firmware** — see [Backup](#backup-going-back-to-stock-recovery).
 
-3. **Build.** `autotype` (Fn+Space anti-idle mode) and `rf_diag` (Fn+R radio diagnostics) are
-   optional extras; there is only room for one of them.
+3. **Build.**
 
    ```sh
-   meson setup build-vial -Dvia=enabled -Dvial=enabled --buildtype=release \
-         -Dautotype=false -Drf_diag=false
+   meson setup build-vial -Dvia=enabled -Dvial=enabled --buildtype=release
    meson compile -C build-vial aula-f75_default_smk.hex
    ```
 

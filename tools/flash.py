@@ -3,7 +3,6 @@
 
     python3 flash.py                 flash the latest release, settings reset to defaults
     python3 flash.py --keep          flash it but keep your keymap and settings
-    python3 flash.py --full          the image with auto-type and radio diagnostics
     python3 flash.py --backup-only   save the stock firmware, flash nothing
     python3 flash.py --dry-run       download and check everything, touch no keyboard
 
@@ -127,8 +126,7 @@ def get_firmware(args, workdir):
 
     rel = get_release(args.version)
     tag = rel['tag_name']
-    suffix = '-full.hex' if args.full else '.hex'
-    name = 'aula-f75-vial-{}{}'.format(tag, suffix)
+    name = 'aula-f75-vial-{}.hex'.format(tag)
     assets = {a['name']: a['browser_download_url'] for a in rel['assets']}
     if name not in assets or 'SHA256SUMS' not in assets:
         die('release {} has no {} / SHA256SUMS'.format(tag, name))
@@ -277,8 +275,6 @@ def main():
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--keep', action='store_true',
                     help='keep keymap, macros and settings across the flash')
-    ap.add_argument('--full', action='store_true',
-                    help='the -full image (auto-type on)')
     ap.add_argument('--version', metavar='TAG', help='a release tag such as v0.1.0 (default: latest)')
     ap.add_argument('--hex', metavar='FILE', help='flash this local .hex instead of a release')
     ap.add_argument('--sinowisp', metavar='PATH', help='use this sinowisp instead of downloading one')
