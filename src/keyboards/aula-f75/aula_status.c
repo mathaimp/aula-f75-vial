@@ -34,6 +34,7 @@
  * array of `__code` pointers would cost more flash and an extra indirection on
  * every step, for nothing.
  */
+// clang-format off
 static const __code uint8_t pat_data[198] = {
     255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255,
     255, 255, 255, 255, 255, 255, 255, 255, 255, 255,   0,   0,
@@ -56,10 +57,10 @@ static const __code uint8_t pat_data[198] = {
      * lighthouse on a desk at night. */
     120,
 };
+// clang-format on
 
 /* CHARGING (9) reuses the LINKED breath (offset 69, 24 steps) as a loop. */
-static const __code uint8_t pat_off[11] = {0,  16, 33,  61,  69,  93,
-                                           125, 146, 157, 69, 197};
+static const __code uint8_t pat_off[11] = {0, 16, 33, 61, 69, 93, 125, 146, 157, 69, 197};
 static const __code uint8_t pat_len[11] = {16, 17, 28, 8, 24, 32, 21, 11, 40, 24, 1};
 
 /* Bit N set: pattern N loops instead of ending (pairing, low battery,
@@ -68,8 +69,7 @@ static const __code uint8_t pat_len[11] = {16, 17, 28, 8, 24, 32, 21, 11, 40, 24
 
 /* Resting states: they hold the LED between events and are re-evaluated when
  * the battery state changes. */
-#define PAT_RESTING(p) ((p) == AULA_STATUS_LOW_BATT || (p) == AULA_STATUS_CHARGING || \
-                        (p) == AULA_STATUS_FULL)
+#define PAT_RESTING(p) ((p) == AULA_STATUS_LOW_BATT || (p) == AULA_STATUS_CHARGING || (p) == AULA_STATUS_FULL)
 
 #define PAT_LOOPS(p) ((PAT_LOOPING & (uint16_t)(1u << (p))) != 0u)
 
@@ -174,12 +174,12 @@ void aula_status_poll(uint8_t link, bool connected, bool low, bool charging, boo
     /* Low battery, charging and full do not trigger one-shot patterns: they
      * are STATES that hold the indicator at rest and yield to any event. */
     if (low != prev_low || charging != prev_chg || full != prev_full) {
-        prev_low   = low;
-        low_batt   = low;
-        prev_chg   = charging;
-        chg_active = charging;
-        prev_full  = full;
-        chg_full   = full;
+        prev_low       = low;
+        low_batt       = low;
+        prev_chg       = charging;
+        chg_active     = charging;
+        prev_full      = full;
+        chg_full       = full;
         const bool et2 = ET2;
         ET2            = 0;
         if (st_pat == AULA_STATUS_NONE || PAT_RESTING(st_pat)) {
@@ -199,7 +199,6 @@ void aula_status_poll(uint8_t link, bool connected, bool low, bool charging, boo
 
     if (connected != prev_conn) {
         prev_conn = connected;
-        aula_status_event(connected ? (uint8_t)AULA_STATUS_LINKED
-                                    : (uint8_t)AULA_STATUS_LOST);
+        aula_status_event(connected ? (uint8_t)AULA_STATUS_LINKED : (uint8_t)AULA_STATUS_LOST);
     }
 }
