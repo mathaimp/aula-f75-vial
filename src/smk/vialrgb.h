@@ -31,4 +31,7 @@ void vialrgb_apply(void);
 /* RGB keycodes: step the picker color, 0 = hue (wraps), 1 = saturation. */
 void vialrgb_step(uint8_t which, int8_t delta);
 
+/* One LED of direct mode, HSV as the host sends it. */
+void vialrgb_hsv_to_rgb(const __xdata uint8_t *hsv, __xdata uint8_t *rgb);
+
 #endif

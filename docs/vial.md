@@ -132,6 +132,23 @@ The Layout tab holds the wireless sleep settings: the idle time before sleeping 
 never) and whether turning the knob wakes the keyboard. They are VIA layout options (`labels` in
 `vial.json`), the only settings of its own a board can add to Vial.
 
+### OpenRGB
+
+OpenRGB (1.0 or later) can set the colour of every key over the cable. It does not look for this
+keyboard by itself: close OpenRGB, add this to its settings (`~/.config/OpenRGB/OpenRGB.json` on
+Linux), next to the other top-level entries, and start it again:
+
+```json
+"QMKVialRGBDevices": {
+    "devices": [
+        { "name": "AULA F75", "usb_vid": "258A", "usb_pid": "010C" }
+    ]
+}
+```
+
+Its colours stay on after it closes; the Fn effect keys go back to the keyboard's own effect. Close
+Vial while OpenRGB runs: both use the same USB interface.
+
 ## Storage
 
 The VIA store (4 × 512 B flash sectors at `0xE400`, mirrored in XRAM) gains a Vial area after the
@@ -163,7 +180,6 @@ What to do about them, with sizes and options: [vial-roadmap.md](vial-roadmap.md
 - **Auto Shift** and Vial's **Alt Repeat table**: left out for code space.
 - **Key overrides**: no activation by pressing a required mod / releasing a negative mod after the
   trigger; no mods-only triggers.
-- **VialRGB direct mode** (per-LED colour from the host): its frame buffer does not fit in XRAM.
 - **Mouse keys, MIDI, joystick, steno, Unicode, leader, swap hands, dynamic macros, `QK_REBOOT`**:
   not implemented.
 - **More than 4 layers**: each layer costs 192 B of XRAM; ~270 B are left.

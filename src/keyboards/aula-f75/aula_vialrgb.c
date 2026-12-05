@@ -144,6 +144,17 @@ static void hs_to_rgb(uint8_t h, uint8_t s, __xdata uint8_t *rgb)
     }
 }
 
+#    ifdef SIGNALRGB_ENABLE
+void vialrgb_hsv_to_rgb(const __xdata uint8_t *hsv, __xdata uint8_t *rgb)
+{
+    const uint8_t v = hsv[2];
+    hs_to_rgb(hsv[0], hsv[1], rgb);
+    for (uint8_t i = 0; i < 3u; i++) {
+        rgb[i] = (uint8_t)(((uint16_t)rgb[i] * v + rgb[i]) >> 8); /* * (v + 1) / 256 */
+    }
+}
+#    endif
+
 void vialrgb_apply(void)
 {
     hs_to_rgb(hs()[0], hs()[1], aula_fx_custom);
@@ -180,6 +191,27 @@ static uint8_t current_id(void)
     return 0;
 }
 
+#    ifdef SIGNALRGB_ENABLE
+/*
+ * OpenRGB (1.0, 1.1) uses the current effect's id as an index into its list of
+ * supported effects and runs off its end: our ids have gaps. It asks for the
+ * mode right after reading the LED list, which Vial never reads, so that one
+ * answer is "direct" -- id 1, index 1.
+ */
+static __bit led_list_read;
+#    endif
+
+static uint8_t reported_id(void)
+{
+#    ifdef SIGNALRGB_ENABLE
+    if (led_list_read) {
+        led_list_read = 0;
+        return 1u;
+    }
+#    endif
+    return current_id();
+}
+
 void vialrgb_get_value(__xdata uint8_t *data)
 {
     __xdata uint8_t *args = data + 2;
@@ -192,7 +224,7 @@ void vialrgb_get_value(__xdata uint8_t *data)
 
         case VIALRGB_GET_MODE: {
             const uint8_t mode = user_settings.ul_effect;
-            args[0]            = current_id();
+            args[0]            = reported_id();
             args[1]            = 0;
             args[2]            = (uint8_t)(((uint16_t)user_settings.led_speed * 255u) / (SPEED_LEVELS - 1u));
             if (mode < AULA_FX_COLOR_WHEEL) {
@@ -231,6 +263,7 @@ void vialrgb_get_value(__xdata uint8_t *data)
 
 #    ifdef SIGNALRGB_ENABLE
         case VIALRGB_GET_LED_INFO: {
+            led_list_read = 1;
             const uint16_t idx = (uint16_t)args[0] | (uint16_t)((uint16_t)args[1] << 8);
             if (idx >= VIALRGB_NUM_LEDS) {
                 args[0] = 0u;
@@ -262,36 +295,20 @@ void vialrgb_set_value(__xdata uint8_t *data)
     const __xdata uint8_t *args = data + 2;
 #    ifdef SIGNALRGB_ENABLE
     if (data[1] == VIALRGB_DIRECT_FASTSET) {
-        static __xdata uint8_t rgb[3];
-        const uint16_t         start = (uint16_t)args[0] | (uint16_t)((uint16_t)args[1] << 8);
+        /* Only stored here, as HSV: converting nine keys at once would hold up
+         * key presses for 4 ms. indicators.c converts as it refreshes. */
+        uint8_t                idx   = args[0];
         uint8_t                count = args[2];
         const __xdata uint8_t *hsv   = args + 3;
+        if (args[1] != 0u) {
+            return;
+        }
         if (count > 9u) {
             count = 9u;
         }
-        for (uint8_t i = 0u; i < count; i++, hsv += 3) {
-            const uint16_t idx = (uint16_t)(start + i);
-            if (idx >= VIALRGB_NUM_LEDS) {
-                break;
-            }
-            const uint8_t rc  = vialrgb_leds[(uint8_t)idx];
-            const uint8_t row = (uint8_t)(rc & 7u);
-            const uint8_t col = (uint8_t)(rc >> 3);
-            const uint8_t v   = hsv[2];
-            if (v == 0u) {
-                indicators_direct_vialrgb_set(row, col, 0u, 0u, 0u);
-                continue;
-            }
-            hs_to_rgb(hsv[0], hsv[1], rgb);
-            if (v == 255u) {
-                indicators_direct_vialrgb_set(row, col, rgb[0], rgb[1], rgb[2]);
-            } else {
-                const uint16_t v1 = (uint16_t)v + 1u;
-                indicators_direct_vialrgb_set(row, col,
-                                              (uint8_t)(((uint16_t)rgb[0] * v1) >> 8),
-                                              (uint8_t)(((uint16_t)rgb[1] * v1) >> 8),
-                                              (uint8_t)(((uint16_t)rgb[2] * v1) >> 8));
-            }
+        for (; count != 0u && idx < VIALRGB_NUM_LEDS; count--, idx++, hsv += 3) {
+            const uint8_t rc = vialrgb_leds[idx];
+            indicators_direct_vialrgb_set((uint8_t)(rc & 7u), (uint8_t)(rc >> 3), hsv);
         }
         return;
     }
