@@ -12,3 +12,6 @@ __pycache__/
 
 # Cargo build dir (tools/smk-console)
 target/
+
+# Local stock firmware backups (proprietary, never commit)
+f75_backup/
