@@ -198,7 +198,7 @@ sudo cp utils/70-aula-f75-vial.rules /etc/udev/rules.d/
 sudo udevadm control --reload && sudo udevadm trigger
 ```
 
-On NixOS:
+On NixOS (or use the included NixOS module — see [docs/nixos.md](docs/nixos.md)):
 
 ```nix
 services.udev.extraRules = ''
